@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name       BigBallOfMud Luogu
 // @namespace    bigballofmud-luogu
-// @version      20261027.141
+// @version      20261027.142
 // @updateURL    https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 // @downloadURL  https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 //               ↑ GitHub Pages（项目 Pages，/BigBallOfMud-Luogu/ 子路径，与个人主页不冲突）：
@@ -909,7 +909,7 @@
     }
 
     function toggleSettingsPanel(anchor) {
-        console.log('[bom] toggleSettingsPanel 进入');
+        slLog('ui', '设置：toggle 进入');
         try {
             var p = buildSettingsPanel();
             if (!p) { console.error('[bom] 设置面板构建返回空'); return; }
@@ -967,15 +967,18 @@
             if (!t || !t.closest) return;
             var btn = t.closest('[data-sl-settings]');
             if (!btn) return;
-            console.log('[bom] 齿轮点击已捕获');
+            slLog('ui', '设置：齿轮点击已捕获');
             e.preventDefault();
             e.stopPropagation();
             try {
                 toggleSettingsPanel(btn);
                 var p = document.querySelector('[data-sl-settings-panel]');
-                console.log('[bom] 面板状态:', p ? p.style.display + ' ' + p.offsetWidth + 'x' + p.offsetHeight : '未创建');
+                slLog('ui', '设置：面板状态', {
+                    display: p ? p.style.display : '未创建',
+                    w: p ? p.offsetWidth : 0, h: p ? p.offsetHeight : 0
+                });
             } catch (err) {
-                console.error('[bom] toggleSettingsPanel 抛错:', err && (err.stack || err.message));
+                slLog('error', '设置：toggle 抛错', { err: String(err && (err.message || err)) });
             }
         }, true);
         /* 调试入口：控制台可直接调 */
