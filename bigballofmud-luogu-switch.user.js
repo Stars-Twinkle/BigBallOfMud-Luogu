@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name       BigBallOfMud Luogu
 // @namespace    bigballofmud-luogu
-// @version      20261027.138
+// @version      20261027.139
 // @updateURL    https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 // @downloadURL  https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 //               ↑ GitHub Pages（项目 Pages，/BigBallOfMud-Luogu/ 子路径，与个人主页不冲突）：
@@ -909,15 +909,23 @@
     }
 
     function toggleSettingsPanel(anchor) {
-        var p = buildSettingsPanel();
-        if (p.style.display !== 'none') { p.style.display = 'none'; return; }
-        paintSettingsPanel();
-        p.style.display = 'block';
-        var r = anchor.getBoundingClientRect();
-        p.style.top = Math.round(r.bottom + 8) + 'px';
-        var left = Math.round(r.right - p.offsetWidth);
-        if (left < 8) left = 8;
-        p.style.left = left + 'px';
+        try {
+            var p = buildSettingsPanel();
+            if (!p) { console.error('[bom] 设置面板构建返回空'); return; }
+            if (p.style.display !== 'none') { p.style.display = 'none'; return; }
+            paintSettingsPanel();
+            p.style.display = 'block';
+            var r = anchor.getBoundingClientRect();
+            p.style.top = Math.round(r.bottom + 8) + 'px';
+            var left = Math.round(r.right - p.offsetWidth);
+            if (left < 8) left = 8;
+            p.style.left = left + 'px';
+        } catch (err) {
+            /* ★ 以前这里是裸的，任何一行报错都会让按钮「点了没反应」且控制台静默。
+               现在显式打出来，方便定位。 */
+            console.error('[bom] 打开设置面板失败：', err && (err.stack || err.message || err));
+            try { window.__slSettingsError = String(err && (err.stack || err.message || err)); } catch (e2) { /* 忽略 */ }
+        }
     }
 
     function ensureSettingsButton() {
