@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name       BigBallOfMud Luogu
 // @namespace    bigballofmud-luogu
-// @version      20261027.134
+// @version      20261027.135
 // @updateURL    https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 // @downloadURL  https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 //               ↑ GitHub Pages（项目 Pages，/BigBallOfMud-Luogu/ 子路径，与个人主页不冲突）：
@@ -223,11 +223,36 @@
         if (!root) root = document.documentElement;
         if (!root) return;
         if (mode === 'native') {
-            /* 交回洛谷：不写 data-sl-theme、不写内联 color-scheme、不留锁，
-               让洛谷自己的深色模式全权接管。 */
+            /* 交回洛谷：不写 data-sl-theme、不留锁，组件的颜色由洛谷自己管。
+               但**玻璃**（light-dark() 那套）必须知道当前明暗，否则会出现
+               「洛谷浅色、玻璃还是深色」。所以这里探测洛谷的实际状态：
+                 ① 洛谷若自己写了 color-scheme（单值），沿用；
+                 ② 否则看 window._feInjection 里的用户设置；
+                 ③ 都没有就交给系统（prefers-color-scheme）。
+               写回去的 color-scheme 只用于给 light-dark() 选值。 */
             root.removeAttribute('data-sl-theme');
             root.removeAttribute('data-sl-lock');
-            try { root.style.removeProperty('color-scheme'); } catch (e) { /* 忽略 */ }
+            var lv = '';
+            try {
+                var csNow = getComputedStyle(root).colorScheme || '';
+                if (csNow === 'dark' || csNow === 'light') lv = csNow;
+            } catch (e) { /* 忽略 */ }
+            if (!lv) {
+                try {
+                    var inj = window._feInjection;
+                    var set = inj && (inj.userSetting || inj.user);
+                    var t = set && (set.theme || set.colorScheme || set.colorMode || set.darkMode);
+                    if (typeof t === 'boolean') lv = t ? 'dark' : 'light';
+                    else if (typeof t === 'string') {
+                        var tl = t.toLowerCase();
+                        if (tl === 'dark' || tl === 'light') lv = tl;
+                    }
+                } catch (e2) { /* 忽略 */ }
+            }
+            try {
+                if (lv) root.style.setProperty('color-scheme', lv);
+                else root.style.removeProperty('color-scheme');
+            } catch (e3) { /* 忽略 */ }
             return;
         }
         /* 其余模式：脚本自己接管明暗。
@@ -259,7 +284,7 @@
         /* native（没有 data-sl-theme）：读洛谷实际生效的 color-scheme，
            它变了说明用户切了洛谷的深色，玻璃外观要跟着走。 */
         try {
-            var cs = getComputedStyle(root).colorScheme || '';
+            var cs = (root.style && root.style.colorScheme) || getComputedStyle(root).colorScheme || '';
             if (cs.indexOf('dark') >= 0 && cs.indexOf('light') < 0) return true;
             if (cs.indexOf('light') >= 0 && cs.indexOf('dark') < 0) return false;
         } catch (e) { /* 忽略 */ }
