@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name       BigBallOfMud Luogu
 // @namespace    bigballofmud-luogu
-// @version      20261027.137
+// @version      20261027.138
 // @updateURL    https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 // @downloadURL  https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 //               ↑ GitHub Pages（项目 Pages，/BigBallOfMud-Luogu/ 子路径，与个人主页不冲突）：
@@ -1097,10 +1097,26 @@
             var svgSide = el.namespaceURI === 'http://www.w3.org/2000/svg';
             var propSide = svgSide ? 'fill' : 'color';
             var fgSide = parseColor(svgSide ? cs.fill : cs.color);
-            if (fgSide && luminance(fgSide) > 0.45) return false;   /* 本来就够亮 */
+            /* ★ 图标常常是 fill: currentColor，改父级 color 就够了；
+               但也有直接写死 fill 的，所以两类都处理。 */
+            var needFix = false;
+            if (svgSide) {
+                /* 纯图标元素（没有文字）：只要 fill 不是 currentColor 就得刷 */
+                if (cs.fill !== 'none' && (!fgSide || luminance(fgSide) <= 0.45)) needFix = true;
+            } else {
+                if (fgSide && luminance(fgSide) <= 0.45) needFix = true;
+            }
+            if (!needFix) return false;
             el.style.setProperty(propSide, '#e7eaee', 'important');
             el.setAttribute('data-sl-fixed', '1');
             el.setAttribute('data-sl-prop', propSide);
+            /* 图标里的 path 有时继承父级 fill，一并设上更保险 */
+            if (svgSide && el.querySelectorAll) {
+                var kids = el.querySelectorAll('path, circle, rect, polygon, line, g');
+                for (var kk = 0; kk < kids.length; kk++) {
+                    try { kids[kk].style.setProperty('fill', '#e7eaee', 'important'); } catch (e4) { /* 忽略 */ }
+                }
+            }
             return true;
         }
         if (parseFloat(cs.opacity) < 0.15) return false;
