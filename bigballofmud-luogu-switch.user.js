@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name       BigBallOfMud Luogu
 // @namespace    bigballofmud-luogu
-// @version      20261027.139
+// @version      20261027.140
 // @updateURL    https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 // @downloadURL  https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 //               ↑ GitHub Pages（项目 Pages，/BigBallOfMud-Luogu/ 子路径，与个人主页不冲突）：
@@ -945,15 +945,31 @@
             settingsBtn.title = '插件设置';
             settingsBtn.setAttribute('aria-label', '插件设置');
             settingsBtn.style.cssText = toggle.style.cssText;   // 和配色按钮同一套内联样式
-            settingsBtn.addEventListener('click', function (e) {
-                e.preventDefault();
-                e.stopPropagation();
-                toggleSettingsPanel(settingsBtn);
-            });
+            /* ★ 不在这里绑 click：洛谷会重建顶栏，节点被替换后旧监听就丢了
+               （用户实测「点齿轮没反应」）。改用 document 级委托，见 bindSettingsDelegate()。 */
         }
         if (settingsBtn.parentElement !== toggle.parentElement || settingsBtn.previousSibling !== toggle) {
             toggle.parentElement.insertBefore(settingsBtn, toggle.nextSibling);
         }
+    }
+
+    /* 设置面板入口：document 级委托。
+       为什么不用按钮自己的 addEventListener：
+       洛谷会重建顶栏节点，替换后旧监听挂在被丢弃的节点上 —— 表现就是
+       「齿轮还在、点它没反应」，手动 .click() 也没有。 */
+    var settingsDelegateBound = false;
+    function bindSettingsDelegate() {
+        if (settingsDelegateBound) return;
+        settingsDelegateBound = true;
+        document.addEventListener('click', function (e) {
+            var t = e.target;
+            if (!t || !t.closest) return;
+            var btn = t.closest('[data-sl-settings]');
+            if (!btn) return;
+            e.preventDefault();
+            e.stopPropagation();
+            toggleSettingsPanel(btn);
+        }, true);
     }
 
     /* ======================================================================
@@ -2597,6 +2613,7 @@ var PLAYER_JS = "\n/* ==========================================================
         /* 插件设置按钮（替代洛谷自带的外观按钮）：插在配色按钮右边，同样低频纠偏。
            只在主站；由 showSettings 单独控制，不受 showToggle 影响。 */
         if (isMain && CONFIG.showSettings) {
+            bindSettingsDelegate();
             ensureSettingsButton();
             setInterval(ensureSettingsButton, 1000);
         }
