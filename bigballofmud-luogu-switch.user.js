@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name       BigBallOfMud Luogu
 // @namespace    bigballofmud-luogu
-// @version      20261027.144
+// @version      20261027.145
 // @updateURL    https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 // @downloadURL  https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 //               ↑ GitHub Pages（项目 Pages，/BigBallOfMud-Luogu/ 子路径，与个人主页不冲突）：
@@ -1917,12 +1917,25 @@ var CSS_MAIN = "\n\n:root {\n    color-scheme: light dark;\n    color-scheme: li
 
     /* 帖子关联的题目 ID：优先看正文里的题目链接，其次看 URL。 */
     function aiFindProblemId() {
-        try {
-            var links = document.querySelectorAll('a[href*="/problem/"]');
-            for (var i = 0; i < links.length; i++) {
-                var m = /\/problem\/([A-Za-z]+\d+)/.exec(links[i].getAttribute('href') || '');
+        function pick(list) {
+            for (var i = 0; i < list.length; i++) {
+                var m = /\/problem\/([A-Za-z]+\d+)/.exec(list[i].getAttribute('href') || '');
                 if (m) return m[1];
             }
+            return '';
+        }
+        try {
+            /* ① 帖子右侧「关联题目」那一行（用户截图：.l-card 里 .right > a）
+               这是最准确的来源，优先它。 */
+            var relBox = document.querySelector('.l-card .right, .l-card .l-flex-info-row');
+            if (relBox) {
+                var pid1 = pick(relBox.querySelectorAll('a[href*="/problem/"]'));
+                if (pid1) return pid1;
+            }
+            /* ② 全页任意题目链接（正文里提到的） */
+            var pid2 = pick(document.querySelectorAll('a[href*="/problem/"]'));
+            if (pid2) return pid2;
+            /* ③ 当前 URL 本身就在题目页 */
             var m2 = /\/problem\/([A-Za-z]+\d+)/.exec(location.href);
             if (m2) return m2[1];
         } catch (e) { /* 忽略 */ }
