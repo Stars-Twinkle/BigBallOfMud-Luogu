@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name       BigBallOfMud Luogu
 // @namespace    bigballofmud-luogu
-// @version      20261027.145
+// @version      20261027.146
 // @updateURL    https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 // @downloadURL  https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 //               ↑ GitHub Pages（项目 Pages，/BigBallOfMud-Luogu/ 子路径，与个人主页不冲突）：
@@ -1942,35 +1942,6 @@ var CSS_MAIN = "\n\n:root {\n    color-scheme: light dark;\n    color-scheme: li
         return '';
     }
 
-    /* 拉题目：_contentOnly=1 返回 JSON，比解析 HTML 稳。 */
-    function aiFetchProblem(pid) {
-        return new Promise(function (resolve) {
-            if (!pid) { resolve(''); return; }
-            try {
-                GM_xmlhttpRequest({
-                    method: 'GET',
-                    url: 'https://www.luogu.com.cn/problem/' + encodeURIComponent(pid) + '?_contentOnly=1',
-                    timeout: 15000,
-                    onload: function (res) {
-                        try {
-                            var j = JSON.parse(res.responseText || '{}');
-                            var p = j.currentData && j.currentData.problem;
-                            if (!p) { resolve(''); return; }
-                            var parts = [];
-                            parts.push('题号：' + pid + '　标题：' + (p.title || ''));
-                            if (p.difficulty) parts.push('难度：' + p.difficulty);
-                            var body = String(p.description || '').replace(/<[^>]+>/g, '');
-                            if (body) parts.push('题面：' + body.slice(0, 4000));
-                            resolve(parts.join('\n'));
-                        } catch (e) { resolve(''); }
-                    },
-                    onerror: function () { resolve(''); },
-                    ontimeout: function () { resolve(''); }
-                });
-            } catch (e) { resolve(''); }
-        });
-    }
-
     /* 调 DeepSeek。返回 Promise<{ok, text, model} | {ok:false, err}> */
     function aiAsk(messages) {
         return new Promise(function (resolve) {
@@ -2069,8 +2040,9 @@ var CSS_MAIN = "\n\n:root {\n    color-scheme: light dark;\n    color-scheme: li
         return head + text;
     }
 
-    /* 读当前讨论的上下文（标题 + 正文 + 关联题目），给模型当输入。
-       返回 Promise：题目要额外发一次请求。 */
+    /* 读当前讨论的上下文（标题 + 正文 + 关联题目链接）。
+       ★ 题目本身不抓：DeepSeek 的 API 已支持 web fetch，把 URL 交给模型自己看，
+         脚本端少一次请求，也不会因为题面 HTML 结构变化而失效。 */
     function aiContext() {
         var parts = [];
         try {
@@ -2082,12 +2054,12 @@ var CSS_MAIN = "\n\n:root {\n    color-scheme: light dark;\n    color-scheme: li
             if (parts.length === 0 && title) parts.push('页面标题：' + title);
         } catch (e) { /* 忽略 */ }
         var pid = aiFindProblemId();
-        if (!pid) return Promise.resolve(parts.join('\n'));
-        slLog('ui', 'AI 上下文：发现关联题目', { pid: pid });
-        return aiFetchProblem(pid).then(function (prob) {
-            if (prob) parts.push('这道帖子关联的题目如下（回答时可以引用题意，但不要整段复述）：\n' + prob);
-            return parts.join('\n');
-        });
+        if (pid) {
+            parts.push('这道帖子关联了题目 ' + pid + '：https://www.luogu.com.cn/problem/' + pid +
+                       '\n（请自己查看原题，理解题意后再写回复；不要整段复述题面。）');
+            slLog('ui', 'AI 上下文：附上题目链接', { pid: pid });
+        }
+        return parts.join('\n');
     }
 
     /* 写入编辑器：优先 textarea，其次 CodeMirror 的 .cm-content */
@@ -2329,7 +2301,7 @@ var CSS_MAIN = "\n\n:root {\n    color-scheme: light dark;\n    color-scheme: li
         var old = btn.textContent;
         btn.disabled = true;
         btn.textContent = '生成中…';
-        aiContext().then(function (ctx) {
+        var ctx = aiContext();
         var messages = [
             {
                 role: 'system',
@@ -2368,7 +2340,6 @@ var CSS_MAIN = "\n\n:root {\n    color-scheme: light dark;\n    color-scheme: li
                 try { window.__slAiLast = md; } catch (e) { /* 忽略 */ }
                 setTimeout(function () { btn.textContent = old; btn.title = 'AI 生成'; }, 4000);
             }
-        });
         });
     }
 
