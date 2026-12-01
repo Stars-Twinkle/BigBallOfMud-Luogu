@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name       BigBallOfMud Luogu
 // @namespace    bigballofmud-luogu
-// @version      20261027.147
+// @version      20261027.148
 // @updateURL    https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 // @downloadURL  https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 //               ↑ GitHub Pages（项目 Pages，/BigBallOfMud-Luogu/ 子路径，与个人主页不冲突）：
@@ -643,6 +643,16 @@
         });
         var row = settingsRow('配色', true);
         row.appendChild(seg);
+        return row;
+    }
+
+    /* ③ 自动续播：浏览器拦了自动播放时，等页面上的第一次点击。 */
+    function buildAutoResumeRow() {
+        var on = lsGet('sl-autoresume', '1') !== '0';
+        var row = settingsRow('自动续播');
+        row.appendChild(makeLiquidToggle(on, function (v) {
+            lsSet('sl-autoresume', v ? '1' : '0');
+        }));
         return row;
     }
 
