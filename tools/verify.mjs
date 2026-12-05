@@ -327,9 +327,16 @@ try {
 }
 
 /* ------------------------------------------------------------------ */
-/* 7. src/ 与交付件同步（已拆包时）                                     */
+/* 6.5 死代码痕迹                                                      */
 /* ------------------------------------------------------------------ */
-if (fs.existsSync(path.join(ROOT, 'src', 'host.template.user.js'))) {
+// 空 try 块是"功能被删、挂载点留下"的典型残留（边缘折射删掉后就来过一个）。
+const emptyTry = shipped.match(/try\s*\{\s*\}\s*catch/g);
+if (emptyTry) warn('交付件里有空 try 块', `${emptyTry.length} 处 —— 通常是被删功能留下的空壳`);
+else pass('交付件里没有空 try 块');
+
+/* ------------------------------------------------------------------ */
+/* 7. src/ 与交付件同步（已拆包时）                                     */
+/* ------------------------------------------------------------------ */if (fs.existsSync(path.join(ROOT, 'src', 'host.template.user.js'))) {
   try {
     execFileSync(process.execPath, [path.join(ROOT, 'tools', 'bundle.mjs'), '--check'], { stdio: 'pipe' });
     pass('src/ 重建结果与交付件逐字节一致');

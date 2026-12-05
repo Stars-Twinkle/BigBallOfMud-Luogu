@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name       BigBallOfMud Luogu
 // @namespace    bigballofmud-luogu
-// @version      20261027.149
+// @version      20261027.150
 // @updateURL    https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 // @downloadURL  https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 //               ↑ GitHub Pages（项目 Pages，/BigBallOfMud-Luogu/ 子路径，与个人主页不冲突）：
@@ -1540,8 +1540,8 @@
         } catch (e) { /* 忽略 */ }
     }
 /* ==SELF-CONTAINED-STYLE-BEGIN== */
-    // ★ 打包进来的样式（由 evidence/脚本与语料/build_userscript.mjs 生成，不要手改）。
-    //   主站那三块 @-moz-document 合并成 CSS_MAIN，网校那一块合并成 CSS_SCHOOL。
+    // ★ 打包进来的样式（由 tools/bundle.mjs 从 src/css/*.css 注入，不要手改这里）。
+    //   主站那份在 src/css/main.css（CSS_MAIN），网校那份在 src/css/school.css（CSS_SCHOOL）。
     //   Stylus 的配色占位符已替换成 "light dark"（跟随系统），配色仍由下面的三态开关接管。
 var CSS_MAIN = "@@BUNDLE:CSS_MAIN@@";
     var CSS_SCHOOL = "@@BUNDLE:CSS_SCHOOL@@";
@@ -1575,19 +1575,6 @@ var CSS_MAIN = "@@BUNDLE:CSS_MAIN@@";
     }
 /* ==SELF-CONTAINED-STYLE-END== */
 
-    /* ======================================================================
-       边缘折射（按 WebLiquidGlass 的 glass-filter.ts 重写）
-       ----------------------------------------------------------------------
-       链路：圆角矩形 SDF → 位移图（R=dx / G=dy / 中性 128）→ feImage +
-             feDisplacementMap → backdrop-filter: <原有滤镜> url(#id)
-
-       性能要点（README §11 实测：20 条整宽玻璃行 8.5fps，去掉 url() 就 63fps）：
-         · 位移图按 (w,h,r) 缓存 —— 同尺寸的面共用一张；
-         · 面积上限 490000，超过直接跳过（大面最贵）；
-         · 只扫 rim 带：每行只遍历可能落在带内的 x 区间；
-         · 复用一张 canvas 编码，避免每次新建 + 重新分配；
-         · 一次性挂载，滚动不重算。
-       ====================================================================== */
     /* ======================================================================
        AI 回复生成（DeepSeek）
        ----------------------------------------------------------------------
@@ -2412,18 +2399,17 @@ var CSS_MAIN = "@@BUNDLE:CSS_MAIN@@";
     /* ======================================================================
        音乐播放器
        ----------------------------------------------------------------------
-       PLAYER_HTML / PLAYER_CSS / PLAYER_JS 由 evidence/脚本与语料/build_player_bundle.mjs
-       从 evidence/播放器/player.html 自动生成 —— 改播放器请改那个 HTML，然后重跑脚本。
+       PLAYER_HTML / PLAYER_CSS / PLAYER_JS 由 tools/bundle.mjs 从
+       src/player/player.{html,css,js} 注入 —— 改播放器请改那几个文件，然后 npm run build。
 
        注入时守的几条（都是踩过的坑）：
          · 只在桌面宽度（≥ 900px）挂，窄屏直接不注入，免得挡内容
          · 等 DOMContentLoaded + 300ms 才挂，不挤首屏
          · 播放器的 CSS 变量全部改名为 --bpl-*，避免覆盖洛谷主题的 --lg-*
          · 播放器自己只有一层玻璃；弹窗故意不用 backdrop-filter（面积大）
-         · 折射只给展开态，收起态的 44px 胶囊不给（面积小，弯折看不出来）
        ====================================================================== */
     /* ==PLAYER-BUNDLE-BEGIN== */
-    /* 由 build_player_bundle.mjs 从 evidence/播放器/player.html 自动生成，不要手改 */
+    /* 由 tools/bundle.mjs 从 src/player/ 注入，不要手改 */
     var PLAYER_HTML = "@@BUNDLE:PLAYER_HTML@@";
     var PLAYER_CSS = "@@BUNDLE:PLAYER_CSS@@";
 var PLAYER_JS = "@@BUNDLE:PLAYER_JS@@";
@@ -2599,14 +2585,6 @@ var PLAYER_JS = "@@BUNDLE:PLAYER_JS@@";
         syncThemeBackground();
         watchThemePage();
         setInterval(syncThemeBackground, 1000);
-
-        /* 边缘折射：首屏挂一次（不弹进度，避免打扰首屏），之后新增节点静默补。 */
-        if (isMain) {
-            setTimeout(function () {
-                try {
-                } catch (e) { /* 忽略 */ }
-            }, 600);
-        }
 
         /* 音乐播放器：DOMContentLoaded 之后 300ms 挂，错开首屏；
            窄屏由 mountPlayer 自己跳过。 */

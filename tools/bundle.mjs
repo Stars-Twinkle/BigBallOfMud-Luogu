@@ -60,7 +60,8 @@ if (has('--check')) {
 
 const target = has('--in-place') ? SHIPPED : path.resolve(ROOT, opt('--out', path.join(DIST, 'bigballofmud-luogu-switch.user.js')));
 writeUtf8(target, out);
-ok(`已写出 ${path.relative(ROOT, target)} (${(out.length / 1024).toFixed(1)} KB)`);
+const bytes = Buffer.byteLength(out, 'utf8');
+ok(`已写出 ${path.relative(ROOT, target)} (${(bytes / 1024).toFixed(1)} KB)`);
 
 if (has('--in-place')) {
   info('记得同步 @version：node tools/bump-version.mjs');

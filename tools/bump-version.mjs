@@ -12,11 +12,13 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, SHIPPED, readUtf8, writeUtf8, fail, ok, info } from './bundle-lib.mjs';
+import { ROOT, SHIPPED, TEMPLATE, readUtf8, writeUtf8, fail, ok, info } from './bundle-lib.mjs';
 
 const argv = process.argv.slice(2);
 const wantDate = argv.includes('--date');
 const dry = argv.includes('--dry-run');
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 if (!fs.existsSync(SHIPPED)) fail('找不到交付件');
 
@@ -45,4 +47,19 @@ if (dry) {
 const out = src.replace(m[0], `${prefix}${next}`);
 writeUtf8(SHIPPED, out);
 ok(`已更新 ${path.basename(SHIPPED)} 的 @version`);
+
+/* 交付件头部的 @version 同时存在于 src/host.template.user.js ——
+   不同步的话 npm run check 会立刻报「src/ 与交付件不一致」，
+   而且差异只在一行，很容易被当成"打包坏了"。 */
+if (fs.existsSync(TEMPLATE)) {
+  const tpl = readUtf8(TEMPLATE);
+  const tplRe = new RegExp(`(//\\s*@version\\s+)${escapeRe(before)}(\\s*)$`, 'm');
+  if (tplRe.test(tpl)) {
+    writeUtf8(TEMPLATE, tpl.replace(tplRe, `$1${next}$2`));
+    ok('已同步 src/host.template.user.js 的 @version');
+  } else {
+    info('src/host.template.user.js 里没找到同版本号，跳过同步（请自己确认两边是否一致）');
+  }
+}
+
 info('别忘了：README 里若有写死的大小 / 版本描述，一并核对');

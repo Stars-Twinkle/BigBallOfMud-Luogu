@@ -2,8 +2,9 @@
 /* ===========================================================================
    播放器逻辑
    ---------------------------------------------------------------------------
-   设计成 createPlayer() 是**纯 DOM + 闭包**，不依赖任何全局变量，
-   之后原样搬进 userscript 就能用（只需换个挂载容器）。
+   整段被 new Function(PLAYER_JS) 执行，跑在**页面上下文**（脱离篡改猴沙箱），
+   所以拿不到宿主闭包里的任何变量，需要的 GM 能力从 window.__bomGM 取；
+   对外暴露 window.__bomPlayer（playById / pause / state 是留给排障的入口）。
 
    关键取舍：
      · 音频元素**延迟创建**（避开自动播放策略，也避免页面加载时去请求文件）
@@ -1470,7 +1471,7 @@
             } catch (e) { return '(读不到)'; }
         })());
         lines.push('吸附: ' + (root.getAttribute('data-dock-h') || '?') + ' / ' + (root.getAttribute('data-dock-v') || '?'));
-        lines.push('折射: ' + (function () {
+        lines.push('滤镜: ' + (function () {
             try { return getComputedStyle(panel).backdropFilter; } catch (e) { return '(读不到)'; }
         })());
         lines.push('--------------------------------------------');
@@ -3664,8 +3665,6 @@
         root.classList.toggle('is-open', v);
         capsule.setAttribute('aria-label', v ? '收起音乐播放器' : '展开音乐播放器');
         log('ui', v ? '展开' : '收起');
-        /* 折射跟着状态走。等动画结束（约 180ms）再挂：面板的 scale 动画期间
-           尺寸与位移图对不上，挂上去会错位。 */
         /* 展开后检查面板有没有出屏（贴边、靠近角落时容易超出） */
         if (v) setTimeout(ensurePanelVisible, 240);
     }
@@ -4336,10 +4335,10 @@
     });
 
     /* 时间打点：日志里带上「距 DOMContentLoaded 多少毫秒」，
-       用户反馈「页面渲染完到折射出现 / 续播开始要 5~6 秒」时，
+       用户反馈「页面渲染完到播放器出现 / 续播开始要 5~6 秒」时，
        导一份日志就能看出是哪一段慢，不用猜。
-       ★ 同时把 DCL 的绝对值也写出来：折射的时间戳是相对 navigationStart 的，
-       只有知道 DCL 在哪，才能算出「折射是在 DCL 之后多久」。 */
+       ★ 同时把 DCL 的绝对值也写出来：日志里的时间戳是相对 navigationStart 的，
+       只有知道 DCL 在哪，才能算出「某件事是在 DCL 之后多久」。 */
     function sinceDcl() {
         try {
             var t = performance.getEntriesByType('navigation')[0];
@@ -4374,7 +4373,7 @@
     /* ★ 跨页续播：新页面加载后自动接上上次那首（进度也摆回去）。
        ★ 这里**直接调用**，不再用 setTimeout 排队。
          上一版排了 260ms，结果用户日志里 boot(47.498) 到「读到状态」(52.658)
-         隔了 5 秒 —— 那不是这段代码慢，是主线程被页面自己的脚本 / 折射扫描占住，
+         隔了 5 秒 —— 那不是这段代码慢，是主线程被页面自己的脚本占住，
          定时器回调只能排队等。直接调用的好处是它先跑起来，
          后面的 dbGet 是异步的，不会跟着主线程一起卡。 */
     var resumed = false;
