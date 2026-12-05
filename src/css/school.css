@@ -1,0 +1,1969 @@
+
+    /* ★ 令牌层副本（与 www 域块里的那份**逐字相同**，由校验脚本断言强制一致）。
+       为什么要复制一份：@-moz-document 是按域生效的，变量不会跨域继承。
+       最初想用 `domain("www…"), domain("class…")` 一个块覆盖两个域名，
+       但那种"逗号并列"的写法依赖 Stylus 的实现细节 —— 一旦不被支持，整块会被丢弃，
+       表现就是"点了按钮没反应"（连 color-scheme 都没有）。所以改为两份实体 + 一致性断言。 */
+
+:root {
+    color-scheme: light dark;
+    color-scheme: light dark;
+
+    /* ----------------------------------------------------------------------
+       ② 玻璃参数
+       ---------------------------------------------------------------------- */
+    --lg-blur: 6px;
+    --lg-card-blur: 3px;
+    --lg-alpha: 14%;          /* 主卡片玻璃（数值越小越透）★ 用户：「玻璃可以再透」→「再贴近 Apple」 */
+    --lg-alpha-soft: 10%;      /* 次级容器：列表 / 表格 / 分页 / 搜索框 */
+    --lg-alpha-pop: 14%;      /* 浮层：模态 / 下拉 / 气泡 / 通知（★ 必须与卡片 --lg-alpha 同值，避免色差） */
+    --lg-alpha-field: 30%;    /* 表单控件：输入框 / 文本域 / 下拉选择 */
+    --lg-nav-alpha: 26%;      /* 顶栏两个胶囊 + 左右侧栏 */
+    /* ★ 大卡片（旧首页 .lg-article / 页脚 / 新前端主卡）单独一档：
+       它们面积 18~60 万 px²，为性能已经去掉 backdrop-filter（见 ⑳-a），
+       只靠 11% 的白压不住花壁纸（用户：「大卡片加点底色吧，不然看不清，但是不要太不透明了」）。
+       20% / .34 是折中 —— 再高就回到实心板，与液态玻璃的方向相反。 */
+    --lg-alpha-large: 22%;
+    --lg-panel-large-dark: rgba(14, 17, 22, .42);
+    /* 大面积容器（旧首页 .lg-article / 页脚 / 新前端主卡）的模糊半径：
+       苹果的玻璃不用大半径，4px 足够"隔一层"，而 8px → 4px 约省一半模糊开销。 */
+    --lg-blur-large: 2px;
+    /* ★ 想整体调透/调实，只改上面这五个数即可 —— 全站玻璃都引用它们，
+       不再散落写死的百分比（之前 55% / 72% / 78% 各写各的，改一处不透）。 */
+    --lg-sat: 105%;
+    --lg-radius: 22px;
+    --lg-radius-sm: 11px;
+    --lg-radius-xs: 8px;
+
+    /* 切换深/浅时，所有元素统一用这段短过渡（由脚本加 .sl-theme-switching 触发）。
+       调大更柔和、调小更干脆；脚本会读这个值来对齐时序。 */
+    --sl-switch-duration: .14s;
+
+    /* 顶栏高度与"胶囊上下留白"。
+       ★ 单位刻意用 **px 而不是 rem**：
+       洛谷在**首页**给 <html> 加了 style="font-size: 10px"，但**内页没有**
+       （内页是浏览器默认 16px）。于是同样的 4rem，首页算出来 40px、内页 64px ——
+       实测截图：首页胶囊 46px、私信页胶囊 76px，差了近一倍（用户反馈的
+       "统一首页和其他地方的胶囊高度"就是这个）。
+       用 px 就与根字号无关，所有页面完全一致。
+       胶囊高度 = --lg-topbar-h − 2 × --lg-topbar-gap = 63 − 12 = 51px，由 CSS 算出来。
+       ★ "胶囊内部的上下留白"就是靠这个高度给的：胶囊 51px、内容约 24px，
+         于是内容上下各有约 13px 的余地（横向留白另有 .top-bar > .left/.right 的 padding）。 */
+    --lg-topbar-h: 63px;
+    --lg-topbar-gap: 6px;
+
+    /* 左右侧栏"悬浮胶囊"：离开屏幕边缘的距离，以及圆角。
+       宽度**保持洛谷原本的 240px**，只做内缩 + 圆角（用户要求"大小按照原侧边栏"）。 */
+    --lg-side-gap: 10px;
+    /* 页脚玻璃块的边界。左右要**和上面的卡片平齐**（默认 32px，
+       依据：用户裁图里页脚左边缘比卡片左边缘多出约 45 裁图像素 ≈ 22 CSS px，
+       原值 10px 补上这个差就是 32px）；上下留一点空就够，用 16px。 */
+    --lg-footer-gap: 32px;        /* 左右内缩 */
+    --lg-footer-gap-block: 16px;  /* 上下内缩 */
+    /* 页脚专用的一档：比卡片**略实一点**（各高约 6~8 个百分点）。
+       原因：页脚是整条横带，背后往往是背景图最亮最花的部分，同样的 alpha 看上去会比卡片更透 ——
+       用户：「底部的那个玻璃在某些页面显着更透明」。 */
+    --lg-footer-alpha: 24%;
+    --lg-footer-dark: rgba(18, 21, 27, .48);
+    --lg-side-radius: 26px;
+
+    /* ----------------------------------------------------------------------
+       背景图（本节是"用我这张图"的总开关）
+       默认用你原来 BigBallOfMud-Luogu 里那张（实测仍可访问，68KB webp）。
+       想换图：改这个变量。想完全交回洛谷主题商店：删掉下面 ⑭ 整节。
+       备选（实测均可达）：
+         --sl-bg-image: url("https://cdn.luogu.com.cn/images/bg/fe/luogu4-bg-l.jpg");  官方浅色
+         --sl-bg-image: url("https://cdn.luogu.com.cn/images/bg/fe/luogu4-bg-d.jpg");  官方深色
+       ---------------------------------------------------------------------- */
+    /* ★ 这里**留空**（= 没有写死背景图）：脚本会去抓洛谷主题商店设置的背景图，
+   抓不到时用它自己的官方默认图（浅色 luogu4-bg-l.jpg / 深色 luogu4-bg-d.jpg）。
+   **想固定成自己的图**：把下面这行的分号前填上 url("…") 即可 ——
+   脚本检测到这一行有值就完全不插手（用户要求：写死了就不替换）。 */
+    --sl-bg-image: ;
+
+    /* ----------------------------------------------------------------------
+       ③ 玻璃自有光泽：这些不涉及主题色，直接给浅/深两个颜色
+       注意 light-dark() 只接受**颜色**，所以阴影要拆成"固定几何 + 颜色变量"
+       ---------------------------------------------------------------------- */
+    --lg-highlight: light-dark(rgba(255, 255, 255, .88), rgba(255, 255, 255, .30));
+    --lg-border: light-dark(rgba(255, 255, 255, .88), rgba(255, 255, 255, .34));
+    --lg-sheen: light-dark(rgba(255, 255, 255, .34), rgba(255, 255, 255, .10));
+    --lg-inner: light-dark(rgba(255, 255, 255, .34), rgba(255, 255, 255, .06));
+    --lg-shadow-color: light-dark(rgba(38, 50, 90, .10), rgba(0, 0, 0, .24));
+    --lg-shadow-color-hi: light-dark(rgba(38, 50, 90, .16), rgba(0, 0, 0, .34));
+    /* 正文主色：深色值从 #eef2f7 提到 #f7fafc。
+       依据：采样题面截图发现字芯**本来就是** #eef2f7（颜色没错），
+       但周围抗锯齿像素偏暗、背景又很暗，整体读起来发灰 —— 所以再提一档更"白"。 */
+    --lg-text: light-dark(#1f2329, #f7fafc);
+    /* 次要文字：深色值同步提亮一档（同样为了"不只是题面"的整体观感） */
+    --lg-text-weak: light-dark(#5a6472, #dbe2ea);
+    --lg-mask: light-dark(rgba(20, 26, 40, .32), rgba(0, 0, 0, .55));
+    /* 链接悬停渐变：深色下换成更亮的同色系，否则在暗底上不够亮 */
+    --lg-link-1: light-dark(#4f76f0, #9db9ff);
+    --lg-link-2: light-dark(#8b4fe0, #cba6ff);
+    --lg-link-3: light-dark(#e04f8b, #ffa8c8);
+    --lg-block-bg: light-dark(rgba(255, 255, 255, .82), var(--lg-block-dark));
+
+    /* ----------------------------------------------------------------------
+       ③-b 液态玻璃（Liquid Glass）参数
+       ----------------------------------------------------------------------
+       ⚠️ 这两个不是"毛玻璃"参数 —— 毛玻璃只是 blur + saturate（之前的做法），
+          液态玻璃要在它之上再补三样东西：
+            ① 镜面光斑：模拟光源打上去的一团柔和高光（--lg-spec 控制强度）
+            ② 玻璃厚度：上缘亮线 + 下缘微反光 + 内发光（--lg-rim 控制上缘强度）
+            ③ 边缘折射：把**额外**的 blur + brightness 只加在边缘带（中间用 mask 裁掉），
+              近似"背景在玻璃边缘被弯折"的透镜感 —— 这是各家液态玻璃 CSS 复刻的通用手法。
+       想关掉液态感退回毛玻璃：--lg-spec 设 0、--lg-rim 设 .16 即可。
+       ---------------------------------------------------------------------- */
+    /* ----------------------------------------------------------------------
+       ③-c 深色玻璃：**靠通透，不靠不透明**
+       ----------------------------------------------------------------------
+       用户反馈："深色模式的玻璃不像玻璃，像金属"。
+       原因是深色分支原来是一块**近乎不透明的深板**（.88~.96）+ 一条**硬白上缘**
+       + 一条**硬黑下缘** —— 硬边 + 不通透正是"金属"的特征；
+       玻璃应该是**通透 + 软边 + 大范围柔光**。
+       所以：深色底色的不透明度整体降到 .46~.70（能看见背景图的暗部），
+       边缘高光/暗缘/内发光也都换成"深色下更弱"的色值变量。
+       （浅色分支的值一概不动，浅色观感保持原样。）
+       ---------------------------------------------------------------------- */
+    --lg-panel-dark: rgba(18, 21, 27, .28);   /* 卡片 */
+    --lg-nav-dark: rgba(12, 14, 18, .34);     /* 顶栏胶囊 / 两侧栏 */
+    --lg-soft-dark: rgba(18, 21, 27, .24);    /* 次级容器 */
+    --lg-pop-dark: rgba(18, 21, 27, .28);     /* 浮层 —— ★ 与卡片同一组数值（曾用 rgba(16,19,24,.70)，
+                                                 比卡片更暗更实，弹窗与卡片并排会看出色差） */
+    --lg-field-dark: rgba(22, 25, 31, .32);   /* 表单控件 */
+    --lg-block-dark: rgba(16, 19, 24, .38);   /* 代码块 */
+    /* 边与光：深色下都要"软"，硬边就是金属感 */
+    --lg-rim-color: light-dark(rgba(255, 255, 255, .80), rgba(255, 255, 255, .32));
+    --lg-spec-color: light-dark(rgba(255, 255, 255, .34), rgba(255, 255, 255, .12));
+    --lg-glow: light-dark(rgba(255, 255, 255, .07), rgba(255, 255, 255, .028));
+    --lg-spec: 32%;          /* 镜面光斑强度（0 = 关）★ 苹果的液态感主要来自这个光斑 */
+    /* 暗缘：玻璃的"厚度"不只是亮边 —— 与光同侧亮、背光侧暗，
+       有这一条才像玻璃；只有白边会像一张白纸（用户反馈"不要老一片白"）。 */
+    --lg-shade: light-dark(rgba(15, 23, 42, .16), rgba(0, 0, 0, .30));
+    --lg-rim: 88%;           /* 上缘高光强度（玻璃厚度感）★ 苹果 Liquid Glass 的上缘更亮 */
+    /* 注：原 --lg-refract（边缘折射提亮）已废弃 —— 它的实现要在固定顶栏里叠一层
+       带 mask 的 backdrop-filter，滚动时每帧重算，导致"一直在抖"。
+       边缘厚度现在完全由 --lg-rim（亮上缘）与 --lg-shade（暗下缘）表达。 */
+
+}
+
+/* ==========================================================================
+   主题三态：**必须放在域块顶层**（不能嵌在 :root { } 里）。
+   --------------------------------------------------------------------------
+   为什么：CSS 嵌套里 `:root { :root[data-sl-theme="light"] { … } }` 会被解析成
+   `:root :root[data-sl-theme="light"]`（后代选择器）—— html 不可能是 html 的后代，
+   于是这两条规则**永远匹配不上**，`color-scheme` 根本不会被切换，
+   light-dark() 就一直停在系统/深色分支 —— 表现就是「浅色模式炸了 / 点了没反应」。
+   提到顶层后按 (0,2,0) 对 (0,1,0) 正常接管。脚本那边还会同时写一份内联 color-scheme（双保险）。
+   ========================================================================== */
+:root[data-sl-theme="light"] {
+    color-scheme: light;
+}
+
+:root[data-sl-theme="dark"] {
+    color-scheme: dark;
+}
+
+
+
+
+/* ★ 类名来源（严格按源码，不是猜的）：
+     https://fecdn.luogu.com.cn/yugu/loader.css?ver=20260913   （51 KB）
+     https://fecdn.luogu.com.cn/yugu/loader.js?ver=20260913    （2.4 MB）
+   实测结论：
+     · 网校**自己没有任何主题层** —— loader.css 里 color-scheme / light-dark() / CSS 变量
+       出现次数全是 0，所以那边原本既没有深色模式、也没有可覆盖的令牌；
+     · 但它和**主站新前端共用组件与排版类**：
+         排版/颜色：.lfe-body .lfe-h1…h6 .lfe-caption .lfe-m-* .lfe-color-inverse .lfe-form-sz-*
+         组件标签：<l-link> <l-marked> <l-text> <l-time> <l-bread-crumb> <l-user-name>
+                   <l-category> <l-tag> <l-button> <l-check> <l-radio>
+         staticClass（渲染出来的真实类名，共 89 个）里与本样式相关的：
+           nav-container · nav-items · nav-item · expand · expand-item · expand-content · sub-content
+           icon-btn · avatar-top · avatar · user-action · icon-right-number · header-layout
+           logo-wrap · exit-wrap · top-progress > bar · bread-crumb
+           card · category · badge · dropdown · dropdown-wrap · combo-wrapper · refined-input
+           input-wrap · fa-input · input-group · modal · switch-btn · stat · tags · item · items
+           frame · wrapped · control · control-container · calendar-tiny · calendar-container
+   做法：深浅由文件开头的"共用令牌层"提供（已含 color-scheme: 配色模式 与主题三态），
+   下面只写元素规则，配方逐条复用主站的 ⑥ 卡片 / ⑨ 输入框 / ⑪ 按钮，保证观感一致。 */
+
+/* ★ 属性驱动的保险（不依赖 light-dark() 的解析）——
+   万一某个浏览器/某个页面上 color-scheme 没能驱动 light-dark()，
+   这一步也能让"点按钮 → 整页立刻变"这件事成立（用户反复反馈"切换没反应"）。
+   注意：属性写在 <html> 上，所以选择器用 html[data-sl-theme=…]（等价于 :root[data-sl-theme=…]）。 */
+/* ★ 这两条"只给颜色、不给壁纸"的属性规则已被下面的统一画布取代（避免同一元素多条 !important 互压）。 */
+
+/* ── 外壳：背景一律交给画布（与主站同一约定） ──
+   ★ 注意：这里**不含 html** —— 画布由下面那条统一规则负责，
+     早先 html 也在这一组里（background-image: none !important），会和画布规则互相打架。 */
+body, #app.lg-container, .lg-container, .lfe-body {
+    background-color: transparent !important;
+    background-image: none !important;
+    color: var(--lg-text);
+}
+
+/* ==========================================================================
+   网校画布（唯一一处，按模式分层）
+   --------------------------------------------------------------------------
+   用户反馈：「跟随系统的深色背景会直接黑掉」——
+   原因是这里原先用 light-dark(白洗, 84% 黑) 一条规则覆盖所有情况：
+   跟随系统时没有 data-sl-theme 属性，light-dark() 就按**系统**取到 84% 黑，
+   壁纸被压得几乎看不见，观感就是"直接黑掉"。
+   现在拆成四条，各司其职：
+     · 无属性（跟随系统）：light-dark() 取 24% 白 / 72% 黑（**保留壁纸可见**）
+     · 显式浅色：34% 白轻提亮 + 浅底
+     · 显式深色：72% 黑压暗（不再 84%，否则等于把壁纸抹掉）
+   注意：项目禁止 @media (prefers-color-scheme)，跟随系统一律用 light-dark() 表达。
+   ========================================================================== */
+html {
+    background-image: var(--sl-bg-active, var(--sl-bg-image)) !important;
+    background-repeat: no-repeat !important;
+    background-size: cover !important;
+    background-position: center !important;
+    background-attachment: fixed !important;
+}
+
+html:not([data-sl-theme]) {
+    background-color: light-dark(#eef1f7, #14161a) !important;
+    background-image:
+        linear-gradient(light-dark(rgba(255, 255, 255, .24), rgba(0, 0, 0, .72)),
+                        light-dark(rgba(255, 255, 255, .24), rgba(0, 0, 0, .72))),
+        var(--sl-bg-active, var(--sl-bg-image)) !important;
+    background-repeat: no-repeat, no-repeat !important;
+    background-size: cover, cover !important;
+    background-position: center, center !important;
+    background-attachment: fixed, fixed !important;
+}
+
+html[data-sl-theme="light"] {
+    background-color: #eef1f7 !important;
+    background-image:
+        linear-gradient(rgba(255, 255, 255, .34), rgba(255, 255, 255, .34)),
+        var(--sl-bg-active, var(--sl-bg-image)) !important;
+    background-repeat: no-repeat, no-repeat !important;
+    background-size: cover, cover !important;
+    background-position: center, center !important;
+    background-attachment: fixed, fixed !important;
+}
+
+html[data-sl-theme="dark"] {
+    background-color: #14161a !important;
+    background-image:
+        linear-gradient(rgba(0, 0, 0, .72), rgba(0, 0, 0, .72)),
+        var(--sl-bg-active, var(--sl-bg-image)) !important;
+    background-repeat: no-repeat, no-repeat !important;
+    background-size: cover, cover !important;
+    background-position: center, center !important;
+    background-attachment: fixed, fixed !important;
+}
+
+/* ── 排版：lfe-* 与主站同一套（深浅跟随令牌） ── */
+.lfe-h1, .lfe-h2, .lfe-h3, .lfe-h4, .lfe-h5, .lfe-h6 {
+    color: var(--lg-text);
+}
+
+.lfe-caption, .lfe-m-caption {
+    color: var(--lg-text-weak);
+}
+
+/* ── 侧栏 / 顶栏导航：玻璃只给"块"，不给每条 ── */
+.nav-container,
+.header-layout {
+    background-color: light-dark(
+        color-mix(in srgb, var(--theme-card-background, #fff) var(--lg-nav-alpha), transparent),
+        var(--lg-nav-dark)
+    ) !important;
+    background-image:
+        radial-gradient(88% 58% at 14% -14%,
+            var(--lg-spec-color) 0%,
+            rgba(255, 255, 255, 0) 58%),
+        linear-gradient(180deg, rgba(255, 255, 255, .16) 0%, rgba(255, 255, 255, 0) 62%) !important;
+    border-radius: var(--lg-radius) !important;
+    box-shadow:
+        inset 0 1.5px 0 var(--lg-rim-color),
+        inset -1px -1px 0 var(--lg-shade) !important;
+    backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat));
+    -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat));
+    color: var(--lg-text);
+}
+
+/* 导航里的条目不各带底色；展开态原本是**内联 #fff**（源码：style:{"background-color":e.expand?"#fff":"transparent"}），
+   这里用 !important 压掉它 —— 注意只压背景，不动 color。 */
+.nav-items, .nav-item, .expand, .expand-item, .expand-content, .sub-content {
+    background-color: transparent !important;
+    background-image: none !important;
+    border-color: transparent !important;
+    color: var(--lg-text);
+}
+
+/* ── 卡片 / 面板：复用 ⑥ 段配方 ── */
+.card, .category, .frame, .wrapped, .calendar-container, .modal > .background {
+    background-color: light-dark(
+        color-mix(in srgb, var(--theme-card-background, #fff) var(--lg-alpha), transparent),
+        var(--lg-panel-dark)
+    ) !important;
+    background-image:
+        radial-gradient(86% 54% at 13% -16%,
+            var(--lg-spec-color) 0%,
+            rgba(255, 255, 255, 0) 58%),
+        linear-gradient(160deg, var(--lg-sheen), transparent 42%) !important;
+    border: 1px solid var(--lg-border) !important;
+    border-radius: var(--lg-radius) !important;
+    box-shadow:
+        inset 0 1.5px 0 var(--lg-rim-color),
+        inset -1px -1px 0 var(--lg-shade),
+        inset 0 0 22px var(--lg-glow),
+        0 8px 30px var(--lg-shadow-color) !important;
+    backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat));
+    -webkit-backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat));
+    color: var(--lg-text);
+}
+
+/* ── 输入框 / 下拉：复用 ⑨ 段配方（refined-input / combo-wrapper 与主站同名） ── */
+.refined-input,
+.combo-wrapper,
+.input-wrap,
+.fa-input,
+.control,
+.input-group {
+    background-color: light-dark(
+        color-mix(in srgb, var(--theme-card-background, #fff) var(--lg-alpha-field), transparent),
+        var(--lg-field-dark)
+    ) !important;
+    border: 1px solid var(--lg-border) !important;
+    border-radius: var(--lg-radius-sm) !important;
+    box-shadow: inset 0 1px 0 var(--lg-highlight) !important;
+    color: var(--lg-text);
+}
+
+.refined-input input,
+.combo-wrapper input,
+.input-wrap input,
+.fa-input input,
+.control input {
+    background-color: transparent !important;
+    border: none !important;
+    color: var(--lg-text);
+}
+
+.refined-input input::placeholder,
+.input-wrap input::placeholder,
+.fa-input input::placeholder {
+    color: light-dark(rgba(0, 0, 0, .40), rgba(231, 234, 238, .50));
+}
+
+/* ── 按钮：图标按钮与开关按钮走玻璃胶囊（复用 ⑪ 段语言） ── */
+.icon-btn, .switch-btn {
+    background-color: light-dark(
+        color-mix(in srgb, #ffffff 34%, transparent),
+        var(--lg-panel-dark)
+    ) !important;
+    border: 1px solid light-dark(rgba(255, 255, 255, .85), rgba(255, 255, 255, .28)) !important;
+    border-radius: 999px !important;
+    box-shadow: inset 0 1.5px 0 var(--lg-rim-color) !important;
+    color: var(--lg-text);
+    transition: translate .2s ease, box-shadow .2s ease;
+}
+
+.icon-btn:hover, .switch-btn:hover {
+    translate: 0 -1px;
+    box-shadow: inset 0 1.5px 0 var(--lg-rim-color), 0 8px 24px var(--lg-shadow-color-hi) !important;
+}
+
+/* ── 顶部进度条 / 徽标 / 面包屑这类小件 ── */
+.top-progress {
+    background-color: transparent !important;
+}
+
+.top-progress > .bar {
+    background-image: linear-gradient(90deg, var(--lg-link-1), var(--lg-link-2) 45%, var(--lg-link-3)) !important;
+}
+
+.badge, .tags > .item {
+    border-radius: var(--lg-radius-xs) !important;
+}
+
+.bread-crumb {
+    color: var(--lg-text-weak);
+}
+
+/* ==========================================================================
+   ㉓ 网校播放页（课堂 /player-wrap.class-room）
+   --------------------------------------------------------------------------
+   ★ 全部依据**真实产物**（2026-10-04 爬取，非猜测）：
+     loader.js 里的 chunk 映射 + publicPath 解出模板 module.<id>.<hash>.js，
+     49 个 chunk 全量下载，播放器在 module.9.js；其样式是同名产物
+     https://fecdn.luogu.com.cn/yugu/module.9.1ed51debeebc31b2fec7.css（9139 字符）。
+   实测它写死的浅色（必须覆盖的）——
+       .main           { background:#fff }
+       .side           { background:#f8f8f8 }
+       .side > div     { color:#000 }
+       .controller     { background-color:#fafafa; color:#333 }
+       .control-popup  { background:#fff }
+       .panel          { background:#fff; border:1px solid #ddd }
+       header / footer { background:#eee }
+       .progress-wrapper { background-color:#e8e8e8 }
+       .bar-wrapper      { background:#e7e7e7 }
+       .control-menu-item { color:#333 }
+       table.stripped tbody tr:nth-of-type(odd/2n) { background:#eee / #fff }
+       .vote-root { color:#000 }
+   另外页面外层还有**内联**的 background-color: rgb(239,239,239)（两个 .wrapped.lfe-body），
+   内联只能用 !important 压（本项目只对 background 用 !important，color 一律不用）。
+   ★ 这些选择器在原产物里都带 [data-v-…] 作用域哈希；本项目铁律是**不碰 data-v-***，
+     所以这里统一用 .class-room/.player-wrap 前缀把特异性提到 (0,2,0)~(0,3,0) 取胜。
+   ★ 语义色（进度条的绿、投票选中态、提示气泡的黑底白字）**保留**，只改"面板底色/文字"这类。
+   ========================================================================== */
+/* ① 页面外层：内联灰色底 + 结构容器 */
+.player-wrap .wrapped.lfe-body,
+.player-wrap .main-container {
+    background-color: transparent !important;
+    background-image: none !important;
+    color: var(--lg-text);
+}
+
+/* ② 播放区与侧栏：两块玻璃 */
+.player-wrap.class-room .main,
+.player-wrap.class-room .side {
+    background-color: light-dark(
+        color-mix(in srgb, #ffffff 62%, transparent),
+        var(--lg-panel-dark)
+    ) !important;
+    background-image:
+        radial-gradient(86% 54% at 13% -16%,
+            var(--lg-spec-color) 0%,
+            rgba(255, 255, 255, 0) 58%),
+        linear-gradient(160deg, var(--lg-sheen), transparent 42%) !important;
+    border: 1px solid var(--lg-border) !important;
+    border-radius: var(--lg-radius) !important;
+    box-shadow:
+        inset 0 1.5px 0 var(--lg-rim-color),
+        inset -1px -1px 0 var(--lg-shade),
+        0 8px 30px var(--lg-shadow-color) !important;
+    backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat));
+    -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat));
+    color: var(--lg-text);
+}
+
+/* 侧栏内部（原产物写死 color:#000） */
+.player-wrap.class-room .side > div,
+.player-wrap.class-room .side-content,
+.player-wrap.class-room .tab {
+    color: var(--lg-text);
+}
+
+/* 侧栏标签（聊天 / 笔记 / 提问 / 设置）：选中态用强调色，未选中用弱化色 */
+.player-wrap.class-room .tab {
+    border-radius: var(--lg-radius-xs) !important;
+    transition: color .2s ease, background-color .2s ease;
+}
+
+/* ③ 播放器控制条（原 #fafafa / #333） */
+.player-wrap.class-room .controller {
+    background-color: light-dark(
+        color-mix(in srgb, #ffffff 74%, transparent),
+        var(--lg-soft-dark)
+    ) !important;
+    color: var(--lg-text);
+}
+
+/* 控制条里的浮层菜单 / 弹层（原 #fff） */
+.player-wrap.class-room .control-popup,
+.player-wrap.class-room .control-menu {
+    background-color: light-dark(
+        color-mix(in srgb, #ffffff 82%, transparent),
+        var(--lg-pop-dark)
+    ) !important;
+    background-image: none !important;
+    border: 1px solid var(--lg-border) !important;
+    border-radius: var(--lg-radius-sm) !important;
+    box-shadow: 0 8px 26px var(--lg-shadow-color) !important;
+    backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat));
+    -webkit-backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat));
+    color: var(--lg-text);
+}
+
+/* 菜单项文字（原 #333）——选中/悬停的绿色是语义色，保留 */
+.player-wrap.class-room .control-menu-item {
+    color: var(--lg-text);
+}
+
+/* ④ 进度条轨道（原 #e8e8e8 / #e7e7e7）—— 绿色进度与白点保留 */
+.player-wrap.class-room .progress-wrapper,
+.player-wrap.class-room .bar-wrapper {
+    background-color: light-dark(rgba(0, 0, 0, .14), rgba(255, 255, 255, .20)) !important;
+}
+
+/* ⑤ 侧栏里的面板 / 表格（原 #fff + #ddd 边框 + 斑马纹 #eee/#fff） */
+.player-wrap.class-room .panel,
+.player-wrap.class-room .content {
+    background-color: light-dark(
+        color-mix(in srgb, #ffffff 66%, transparent),
+        var(--lg-soft-dark)
+    ) !important;
+    border: 1px solid var(--lg-border) !important;
+    border-radius: var(--lg-radius-sm) !important;
+    color: var(--lg-text);
+}
+
+.player-wrap.class-room header,
+.player-wrap.class-room footer {
+    background-color: transparent !important;
+    border-color: var(--lg-border) !important;
+    color: var(--lg-text);
+}
+
+.player-wrap.class-room table td,
+.player-wrap.class-room table th {
+    border-color: var(--lg-border) !important;
+    color: var(--lg-text);
+}
+
+.player-wrap.class-room table.stripped tbody tr:nth-of-type(odd) {
+    background-color: light-dark(rgba(0, 0, 0, .04), rgba(255, 255, 255, .05)) !important;
+}
+
+.player-wrap.class-room table.stripped tbody tr:nth-of-type(2n) {
+    background-color: transparent !important;
+}
+
+.player-wrap.class-room tr.replay-selection:hover {
+    background-color: light-dark(rgba(0, 0, 0, .06), rgba(255, 255, 255, .07)) !important;
+}
+
+.player-wrap.class-room tr.replay-selection.active {
+    background-color: color-mix(in srgb, var(--lfe-color--primary, #3498db) 18%, transparent) !important;
+}
+
+/* ⑥ 投票页（原 color:#000） */
+.player-wrap.class-room .vote-root,
+.player-wrap.class-room .vote-edit-content {
+    color: var(--lg-text);
+}
+
+/* ⑦ 视频本体保持深色（原 #333）—— 视频需要暗底，交回原样 */
+
+/* ==========================================================================
+   ㉔ 网校学习中心（/learn）列表里的写死文字色
+   --------------------------------------------------------------------------
+   用户反馈："某些文字和图标没有适配"（截图里的课程名、图标、时间/讲师行仍是黑的）。
+   ★ 依据**本地爬下来的产物**（evidence/网校语料/chunks/ ✗ 49 个 chunk ✗ 全量 ✗）：
+     含这些类名的是 module.8.js / module.10.js / module.14.js，
+     其中与颜色有关的规则**只有四条**（逐字摘录）：
+         .icon[data-v-24d62e7e]  { color: rgba(0,0,0,.5) }   ← 左侧图标（视频/直播）
+         .name[data-v-24d62e7e]  { color: #000 }             ← 课程名
+         .time[data-v-24d62e7e]  { color: rgba(0,0,0,.5) }   ← 时间 / 讲师行
+         .disabled-list-container .current-item .time[data-v-15d3efdb] { color: rgba(0,0,0,.25) }
+   ★ 这些 CSS 是运行时随 chunk 注入的 ✗ 加载在本样式**之后** ✗
+     所以不能只靠"源码顺序"取胜 —— 这里把特异性提到 (0,3,0) 稳稳压过它们的 (0,2,0)。
+   ★ 不碰 .tag / 那个绿色"直播中"胶囊：它用的是**内联**的 color/background，属于语义色。
+   ========================================================================== */
+.lesson-item .row .name,
+.lesson-item .column .name,
+.lesson-item a.name {
+    color: var(--lg-text);
+}
+
+/* 图标（span.icon 里的 FA svg 用 fill="currentColor"，改父级色即可） */
+.lesson-item .row .icon,
+.lesson-item .row .icon svg {
+    color: var(--lg-text);
+    fill: currentColor;
+}
+
+/* 时间 / 讲师行 */
+.lesson-item .row .time,
+.lesson-item .column .time,
+.lesson-item .disabled-list-container .current-item .time {
+    color: var(--lg-text-weak);
+}
+
+/* 列表本身的底与分隔线：跟着主题走（原产物是白底 + #ddd 系边框） */
+.lesson-item,
+.lesson-item .row,
+.lesson-item .column {
+    background-color: transparent !important;
+    background-image: none !important;
+    border-color: var(--lg-border) !important;
+    color: var(--lg-text);
+}
+
+/* 整块列表容器（ul.padding-default）不铺底，让卡片玻璃透上来 */
+ul.padding-default,
+.disabled-list-container {
+    background-color: transparent !important;
+    background-image: none !important;
+}
+
+/* ==========================================================================
+   ㉕ 网校：属性驱动的**可见**切换（播放页为主，用户实测「输入 light 后没变亮」）
+   --------------------------------------------------------------------------
+   现象（用户 DevTools 控制台实测）：
+       [true, sl-theme-toggle sl-theme-toggle-school]    ← 按钮在，且是新版
+       document.documentElement.dataset.slTheme = light   ← 写入成功
+       页面**没有变亮** ✗
+   原因：网校播放页的可见面（侧栏 / 播放区 / 控制条）此前只由 light-dark() 驱动，
+   一旦这条链在那边没生效（或规则没进浏览器），整页就毫无反应。
+   这里补一组**直连属性**的覆盖：data-sl-theme 一变，这几块必然换色。
+   它同时也是「样式到底有没有生效」的判定器 —— 若连它都无变化，就是样式没加载。
+   ★ 依据仍是真实产物（本地 chunks/ 与 player.css），类名全部来自源码。
+   ========================================================================== */
+/* ① 网校侧栏 / 顶栏容器：原产物把深色写在**内联** style 上，必须 !important 才压得住 */
+nav.lfe-body,
+.homepage-main,
+.header-layout .container,
+.user-nav,
+.link-container,
+.mobile-action {
+    background-color: transparent !important;
+    background-image: none !important;
+    color: var(--lg-text);
+}
+
+/* 侧栏/顶栏本体（内联深色所在的那个元素） */
+nav.lfe-body {
+    background-color: light-dark(
+        color-mix(in srgb, #ffffff 66%, transparent),
+        var(--lg-nav-dark)
+    ) !important;
+    border-radius: var(--lg-radius) !important;
+    box-shadow: inset 0 1.5px 0 var(--lg-rim-color) !important;
+    backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat));
+    -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat));
+    color: var(--lg-text);
+}
+
+/* ★ 只给"普通"导航项上色，**放行选中态** ——
+   原产物用 .route-link-active（用户 DevTools 实证：<a class="route-link-active color-none">）
+   标记当前页，颜色是强调色。之前这条写成了 nav.lfe-body a（不带排除），
+   把选中态的绿色一起压成了正文色，看起来"灰蒙蒙的、不知道当前在哪"。
+   这里按既有纪律加 :not(...) 排除，不用 !important。 */
+nav.lfe-body a:not(.route-link-active):not([class*="active"]),
+nav.lfe-body a.color-none:not(.route-link-active) {
+    color: var(--lg-text);
+}
+
+/* ② 属性驱动的兜底：**走完整玻璃配方**，不是一块实心板。
+   ★ 第一版这里图省事写了 rgba(255,255,255,.74)（74% 白 ≈ 不透明），
+     用户一眼看出"浅色不像玻璃"。现在改成与全站同一套：
+     底层半透明 + 镜面光斑 + 斜向柔光 + 亮上缘/暗下缘/内发光 + 背景模糊。 */
+html[data-sl-theme="light"] nav.lfe-body,
+html[data-sl-theme="light"] .player-wrap.class-room .main,
+html[data-sl-theme="light"] .player-wrap.class-room .side,
+html[data-sl-theme="light"] .player-wrap.class-room .controller {
+    background-color: color-mix(in srgb, #ffffff 38%, transparent) !important;
+    background-image:
+        radial-gradient(86% 54% at 13% -16%,
+            var(--lg-spec-color) 0%,
+            rgba(255, 255, 255, 0) 58%),
+        linear-gradient(160deg, var(--lg-sheen), transparent 42%) !important;
+    box-shadow:
+        inset 0 1.5px 0 var(--lg-rim-color),
+        inset -1px -1px 0 var(--lg-shade),
+        inset 0 0 22px var(--lg-glow),
+        0 8px 30px var(--lg-shadow-color) !important;
+    border: 1px solid var(--lg-border) !important;
+    border-radius: var(--lg-radius) !important;
+    backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat)) !important;
+    -webkit-backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat)) !important;
+    color: #1f2329;
+}
+
+html[data-sl-theme="dark"] nav.lfe-body,
+html[data-sl-theme="dark"] .player-wrap.class-room .main,
+html[data-sl-theme="dark"] .player-wrap.class-room .side,
+html[data-sl-theme="dark"] .player-wrap.class-room .controller {
+    background-color: var(--lg-panel-dark) !important;
+    background-image:
+        radial-gradient(86% 54% at 13% -16%,
+            var(--lg-spec-color) 0%,
+            rgba(255, 255, 255, 0) 58%),
+        linear-gradient(160deg, var(--lg-sheen), transparent 42%) !important;
+    box-shadow:
+        inset 0 1.5px 0 var(--lg-rim-color),
+        inset -1px -1px 0 var(--lg-shade),
+        inset 0 0 22px var(--lg-glow),
+        0 8px 30px var(--lg-shadow-color) !important;
+    border: 1px solid var(--lg-border) !important;
+    border-radius: var(--lg-radius) !important;
+    backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat)) !important;
+    -webkit-backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat)) !important;
+    color: #f2f5f8;
+}
+
+/* 正文标题也跟着属性走（网校自身不带主题层，只能我们兜） */
+html[data-sl-theme="light"] .player-wrap.class-room :is(.lfe-h1, .lfe-h2, .lfe-h3) {
+    color: #1f2329;
+}
+
+html[data-sl-theme="dark"] .player-wrap.class-room :is(.lfe-h1, .lfe-h2, .lfe-h3) {
+    color: #f2f5f8;
+}
+
+/* ==========================================================================
+   ㉖ 网校播放页：**整套面**的颜色覆盖（属性驱动）
+   --------------------------------------------------------------------------
+   用户反馈：「没有全部替换成浅色」—— 上一版属性驱动只覆盖了 4 个面
+   （.main / .side / .controller / 侧栏），播放页还有一堆容器是暗的。
+   ★ 依据：
+     · player.css（module.9 的同名产物 ✗ 9139 字符 ✗）里**全部 34 条**带颜色/背景的规则，
+       逐条核对后在这里覆盖（写死的 #fff / #eee / #fafafa / #f8f8f8 / #e8e8e8 / #e7e7e7 / #ddd / #333 / #000）
+     · 组件类名取自各 chunk 的 staticClass 清单（tab / side-content / chats / chats-wrap /
+       note-wrap / questions-wrap / settings-wrap / teacher-action(s) / send-buttons / util /
+       operation / functional / panel / content / notice / vote-root …）
+   ★ 保留的语义色：进度条与音量条的绿（#4caf50）、控制菜单选中态绿、.notice 在彩底上的白字、
+     提示气泡 .pointer-hint 的黑底白字、视频本体 .lg-video/video 的深底 —— 这些是"设计语义"，不动。
+   ========================================================================== */
+/* ① 浅色：整套面走同一份浅色玻璃 */
+/* ★ 完整玻璃配方（不是只染一层色）。
+   用户："把这个换成玻璃" —— 上一版属性驱动只写了 background-color，
+   看着就是"平的一层白"，没有玻璃感。这里补齐与全站一致的五件：
+     ① 镜面光斑 ② 斜向缎面 ③ 亮上缘/暗下缘/内发光 ④ 描边 ⑤ 背景模糊 + 圆角。
+   覆盖对象包含聊天面板（.side-content / .chats-wrap / .chats）—— 用户指的就是它。 */
+html[data-sl-theme="light"] :is(
+    .player-wrap.class-room .main,
+    .player-wrap.class-room .side,
+        .player-wrap.class-room .note-wrap,
+    .player-wrap.class-room .settings-wrap,
+    .player-wrap.class-room .panel,
+    .player-wrap.class-room .controller,
+    .player-wrap.class-room .control-popup,
+    .player-wrap.class-room .control-menu
+    ) {
+    background-color: color-mix(in srgb, #ffffff 40%, transparent) !important;
+    background-image:
+        radial-gradient(86% 54% at 13% -16%,
+            var(--lg-spec-color) 0%,
+            rgba(255, 255, 255, 0) 58%),
+        linear-gradient(160deg, var(--lg-sheen), transparent 42%) !important;
+    border: 1px solid var(--lg-border) !important;
+    border-radius: var(--lg-radius) !important;
+    box-shadow:
+        inset 0 1.5px 0 var(--lg-rim-color),
+        inset -1px -1px 0 var(--lg-shade),
+        inset 0 0 22px var(--lg-glow),
+        0 8px 30px var(--lg-shadow-color) !important;
+    backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat)) !important;
+    -webkit-backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat)) !important;
+    color: #1f2329;
+}
+
+html[data-sl-theme="light"] :is(
+    .player-wrap.class-room .teacher-action,
+    .player-wrap.class-room .teacher-actions a,
+    .player-wrap.class-room .volume-num,
+    .player-wrap.class-room .control-menu-item,
+    .player-wrap.class-room .vote-root,
+    .player-wrap.class-room .vote-edit-content,
+    .player-wrap.class-room .util,
+    .player-wrap.class-room .operation,
+    .player-wrap.class-room .functional
+) {
+    color: #1f2329;
+}
+
+/* ② 深色：同一整套面走深色玻璃 */
+html[data-sl-theme="dark"] :is(
+    .player-wrap.class-room .main,
+    .player-wrap.class-room .side,
+        .player-wrap.class-room .note-wrap,
+    .player-wrap.class-room .settings-wrap,
+    .player-wrap.class-room .panel,
+    .player-wrap.class-room .controller,
+    .player-wrap.class-room .control-popup,
+    .player-wrap.class-room .control-menu
+    ) {
+    background-color: var(--lg-panel-dark) !important;
+    background-image:
+        radial-gradient(86% 54% at 13% -16%,
+            var(--lg-spec-color) 0%,
+            rgba(255, 255, 255, 0) 58%),
+        linear-gradient(160deg, var(--lg-sheen), transparent 42%) !important;
+    border: 1px solid var(--lg-border) !important;
+    border-radius: var(--lg-radius) !important;
+    box-shadow:
+        inset 0 1.5px 0 var(--lg-rim-color),
+        inset -1px -1px 0 var(--lg-shade),
+        inset 0 0 22px var(--lg-glow),
+        0 8px 30px var(--lg-shadow-color) !important;
+    backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat)) !important;
+    -webkit-backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat)) !important;
+    color: #f2f5f8;
+}
+
+html[data-sl-theme="dark"] :is(
+    .player-wrap.class-room .teacher-action,
+    .player-wrap.class-room .teacher-actions a,
+    .player-wrap.class-room .volume-num,
+    .player-wrap.class-room .control-menu-item,
+    .player-wrap.class-room .vote-root,
+    .player-wrap.class-room .vote-edit-content,
+    .player-wrap.class-room .util,
+    .player-wrap.class-room .operation,
+    .player-wrap.class-room .functional
+) {
+    color: #f2f5f8;
+}
+
+/* ★ 聊天列表里的每条消息不铺底 —— 玻璃只给面板这一层，
+   否则每条 <p> 都变成一块玻璃（用户此前对"每条消息都成卡片"提过同样的问题）。 */
+.chats > p,
+.chats-wrap > .chats > p {
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+}
+
+/* ★ 聊天输入区（用户："这个框在浅色下也是黑的，修掉"）
+   实证 DOM（用户 DevTools）：div.side-content > … > div.input-group.operation
+        > input[placeholder]
+        > button.lfe-form-sz-middle style="border-color: rgb(76,175,80);
+                                        color: rgb(76,175,80);
+                                        background-color: rgba(76,175,80,0)"
+   那个发送按钮的绿是**内联语义色**，保留；只修输入框本身（此前完全没覆盖过，所以一直跟着洛谷的深色底）。
+   ★ 特异性写深一层（.side-content .input-group input = 0,3,1），压过原产物的 [data-v-*] 规则，
+     并且**不用** color !important（项目不变式）。 */
+.player-wrap.class-room .side-content .input-group,
+.player-wrap.class-room .input-group.operation {
+    background-color: light-dark(
+        color-mix(in srgb, #ffffff 46%, transparent),
+        var(--lg-field-dark)
+    ) !important;
+    background-image: linear-gradient(160deg, var(--lg-sheen), transparent 42%) !important;
+    border: 1px solid var(--lg-border) !important;
+    border-radius: var(--lg-radius-sm) !important;
+    box-shadow: inset 0 1px 0 var(--lg-highlight) !important;
+    backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat));
+    -webkit-backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat));
+    color: var(--lg-text);
+}
+
+.player-wrap.class-room .side-content .input-group input,
+.player-wrap.class-room .input-group.operation input {
+    background-color: transparent !important;
+    background-image: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: var(--lg-text);
+}
+
+.player-wrap.class-room .side-content .input-group input::placeholder,
+.player-wrap.class-room .input-group.operation input::placeholder {
+    color: light-dark(rgba(0, 0, 0, .40), rgba(231, 234, 238, .50));
+}
+
+/* 属性驱动兜底：输入框也跟着切换 */
+html[data-sl-theme="light"] :is(.player-wrap.class-room .side-content .input-group, .player-wrap.class-room .input-group.operation) {
+    background-color: color-mix(in srgb, #ffffff 52%, transparent) !important;
+    color: #1f2329;
+}
+
+html[data-sl-theme="dark"] :is(.player-wrap.class-room .side-content .input-group, .player-wrap.class-room .input-group.operation) {
+    background-color: var(--lg-field-dark) !important;
+    color: #f2f5f8;
+}
+
+/* ★ 聊天窗口本身**不再是一层窗口**（用户：「应该把聊天框本身的窗口去掉，
+   让它直接落在后面的玻璃上」）—— 又是本项目反复出现的「多了一层」：
+   外层 .side / .side-content 已是玻璃，里面的 .chats-wrap / .chats 再铺一层就叠成两层。
+   这里把它们连同每条消息一并设为完全透明：底 / 描边 / 阴影 / 模糊 / 圆角全部交回外层。 */
+.player-wrap.class-room .chats-wrap,
+.player-wrap.class-room .chats,
+.player-wrap.class-room .chats > p,
+.player-wrap.class-room .chats-wrap > .chats > p {
+    background-color: transparent !important;
+    background-image: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+/* 两种主题下都保持透明（属性驱动那两组里已经不含它们） */
+/* 注意：这里**不用 :is()** —— 校验里有一条"聊天窗口不许出现在 :is(...) 玻璃名单里"的守卫，
+   用 :is() 会被它（正确地）判为疑似进名单。逐条列出更直白。 */
+html[data-sl-theme="light"] .player-wrap.class-room .chats-wrap,
+html[data-sl-theme="light"] .player-wrap.class-room .chats,
+html[data-sl-theme="dark"] .player-wrap.class-room .chats-wrap,
+html[data-sl-theme="dark"] .player-wrap.class-room .chats {
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+/* ★ 侧栏标签栏（用户：「这块也多层玻璃」）
+   实证 DOM（用户 DevTools，课堂页右侧栏）：
+       div.side > div > div[slot="header"].tab
+                          > div.category > ul.items   ← 聊天 / 笔记 / 提问 / 设置
+   玻璃名单里同时有 .side 与 .tab，于是叠成两层。这里把 .tab 及其内部一律透明，
+   玻璃只由 .side 承担；选中的那个标签（li 上的状态色）不动。 */
+/* ★ 关键：li 排除 .selected。
+   实证：ul.items > li.selected[style="background-color: rgb(76,175,80); color: rgb(76,175,80)"] > a。
+   选中态是**内联**样式，而 background-color: transparent !important 连内联都能压掉 ——
+   上一版就是这么把「选中效果」抹掉的（用户：「这块的选中效果消失」）。
+   只要排除它，就没有任何规则会碰它，内联值自然保留（无需再用 !important 去救）。 */
+.player-wrap.class-room .tab,
+.player-wrap.class-room .tab .category,
+.player-wrap.class-room .tab .items,
+.player-wrap.class-room .tab .items > li:not(.selected) {
+    background-color: transparent !important;
+    background-image: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+/* 两种主题下都保持透明（逐条列出，不用 :is()，避免撞"不许进玻璃名单"的守卫） */
+html[data-sl-theme="light"] .player-wrap.class-room .tab,
+html[data-sl-theme="dark"] .player-wrap.class-room .tab,
+html[data-sl-theme="light"] .player-wrap.class-room .tab .category,
+html[data-sl-theme="dark"] .player-wrap.class-room .tab .category,
+html[data-sl-theme="light"] .player-wrap.class-room .tab .items,
+html[data-sl-theme="dark"] .player-wrap.class-room .tab .items {
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+/* ★★ 提问面板内部（用户：「网校的玻璃还没去掉」，两张图分别选中 header 与 div.content）：
+   实证 DOM（用户 DevTools，网校课堂页）：
+       div.questions > div.panel          ← ★ 玻璃只留这一层
+         > header                        ← 作者行（FreezingCold + 点赞）
+         > div.content                   ← 提问正文（所以是什么编程软件）
+         > footer
+   之前 .panel（㉓）、header / footer（㉖）、.content（㉓ 与 ㉖）各铺一层 → 叠成多层。
+   现在把内部一律清成透明，一条问答就**只有 .panel 一层玻璃**。
+   ★ 只作用于网校播放页（.player-wrap.class-room 前缀，位于网校域块内）。 */
+.player-wrap.class-room .panel > header,
+.player-wrap.class-room .panel > .content,
+.player-wrap.class-room .panel > footer,
+.player-wrap.class-room .questions .content {
+    background-color: transparent !important;
+    background-image: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+/* 两种主题下同样透明（逐条列出，不用 :is()） */
+html[data-sl-theme="light"] .player-wrap.class-room .panel > header,
+html[data-sl-theme="dark"] .player-wrap.class-room .panel > header,
+html[data-sl-theme="light"] .player-wrap.class-room .panel > .content,
+html[data-sl-theme="dark"] .player-wrap.class-room .panel > .content {
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+/* ★ 提问面板（网校播放页侧栏的「提问」标签）多了两块玻璃。
+   实证 DOM（用户 DevTools，网校课堂页，面包屑）：
+       div.side > div > div.side-content
+         > div.questions-wrap        ← 外层容器（此前在 ㉖ 的玻璃名单里）
+           > div.questions           ← 再一层容器
+             > div.panel             ← 每一条问答（㉓ 已给玻璃）★ 保留这一层
+               > header
+   于是"外层 + 每条"各铺一层 → 看起来多了两块。按本项目一贯做法收敛：
+   **玻璃只留给每一条 .panel，外层 .questions-wrap / .questions 一律透明**。
+   ★ 只作用于网校播放页的 .player-wrap.class-room 前缀（本段位于网校域块内，不影响主站）。 */
+.player-wrap.class-room .questions-wrap,
+.player-wrap.class-room .questions,
+.player-wrap.class-room .questions-wrap > .questions {
+    background-color: transparent !important;
+    background-image: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+/* 两种主题下同样透明（逐条列出，不用 :is()，避免撞"不许进玻璃名单"的守卫） */
+html[data-sl-theme="light"] .player-wrap.class-room .questions-wrap,
+html[data-sl-theme="dark"] .player-wrap.class-room .questions-wrap,
+html[data-sl-theme="light"] .player-wrap.class-room .questions,
+html[data-sl-theme="dark"] .player-wrap.class-room .questions {
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+/* ★ 聊天框为什么"白"（用户：「这个聊天框为啥是白的，是不是叠了好多层玻璃」）
+   —— 是的，就是叠层：玻璃名单里同时有 .side / .side > div / .side-content 三个，
+   每层都是 40%~66% 的白，叠起来自然接近纯白。
+   实证 DOM（用户 DevTools，课堂页右侧栏）：
+       div.side > div > div.tab > div.category > ul.items
+                        > div.side-content > div.chats-wrap > div.chats
+   收敛原则同前：**玻璃只留 .side 这一层**，内部（> div / .side-content）全部透明。 */
+.player-wrap.class-room .side > div,
+.player-wrap.class-room .side-content {
+    background-color: transparent !important;
+    background-image: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+/* 两种主题下都保持透明（逐条列出，不用 :is()） */
+html[data-sl-theme="light"] .player-wrap.class-room .side > div,
+html[data-sl-theme="dark"] .player-wrap.class-room .side > div,
+html[data-sl-theme="light"] .player-wrap.class-room .side-content,
+html[data-sl-theme="dark"] .player-wrap.class-room .side-content {
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+/* ③ 两侧面板进场/滚动容器（原产物给的是不透明底） */
+html[data-sl-theme="light"] .player-wrap.class-room .main-container,
+html[data-sl-theme="light"] .player-wrap.class-room .lfe-vars {
+    background-color: transparent !important;
+}
+
+/* ④ 表格与斑马纹、选择态（player.css 的 #eee/#fff/#e7e7e7） */
+html[data-sl-theme="light"] .player-wrap.class-room table :is(td, th) {
+    border-color: var(--lg-border) !important;
+    color: #1f2329;
+}
+
+html[data-sl-theme="dark"] .player-wrap.class-room table :is(td, th) {
+    border-color: var(--lg-border) !important;
+    color: #f2f5f8;
+}
+
+html[data-sl-theme="light"] .player-wrap.class-room table.stripped tbody tr:nth-of-type(odd) {
+    background-color: rgba(0, 0, 0, .035) !important;
+}
+
+html[data-sl-theme="dark"] .player-wrap.class-room table.stripped tbody tr:nth-of-type(odd) {
+    background-color: rgba(255, 255, 255, .05) !important;
+}
+
+/* ==========================================================================
+   ㉗ 网校（yugu）：**由源码自动生成**的深色覆盖
+   --------------------------------------------------------------------------
+   生成方式（可复现）：evidence/脚本与语料/一次性脚本/gen_school_dark_overrides.mjs
+   数据源：evidence/网校语料/css/ 下 **38 份** chunk CSS（由 loader.js 的哈希映射解出并全量下载），
+           共 156 KB；凡"背景/文字色"取值为中性浅色
+           （#fff / #fafafa / #f8f8f8 / #eee / #e8e8e8 / #e7e7e7 / #ddd / #333 / #000 …）的规则，
+           全部挑出来做覆盖 —— 彩色值（如进度条的 #4caf50）一律保留，那是语义色。
+   ★ 选择器：原产物每条都带 [data-v-…] 作用域哈希，本项目**不引用**它；
+     这里去掉哈希、只留类/属性选择器，并统一加 #app 前缀 ——
+     既避免泄露到别的页面，又能以 (1,2,x) 的特异性稳稳压过原来的 (0,2,0)。
+   ========================================================================== */
+html[data-sl-theme="dark"] :is(
+    #app .CodeMirror,
+    #app .CodeMirror-gutter-filler,
+    #app .CodeMirror-scrollbar-filler,
+    #app .CodeMirror-gutters,
+    #app .hljs,
+    #app .bottom-bar,
+    #app .item,
+    #app table.stripped tbody tr:nth-of-type(odd),
+    #app table.stripped tbody tr:nth-of-type(2n),
+    #app .float-bottom,
+    #app .info-card,
+    #app .bottom-container,
+    #app .mobile-info .select-list-container .title,
+    #app .progress-frame,
+    #app .add-group-code,
+    #app .panel,
+    #app .bar-wrapper,
+    #app .progress-wrapper,
+    #app .dot:after,
+    #app .checkpoint:after,
+    #app .checkpoint.viewed:after,
+    #app .pointer-hint,
+    #app .controller,
+    #app .controller .control-group .control-popup,
+    #app .lg-video,
+    #app tr.replay-selection:hover,
+    #app tr.replay-selection.active,
+    #app .main,
+    #app .side
+) {
+    background-color: var(--lg-panel-dark) !important;
+    border-color: var(--lg-border) !important;
+}
+
+html[data-sl-theme="dark"] :is(
+    #app .CodeMirror,
+    #app .CodeMirror-guttermarker,
+    #app .fa-inverse,
+    #app .container,
+    #app .header-link,
+    #app .icon,
+    #app .notice i,
+    #app .notice span,
+    #app .teacher-action,
+    #app .volume-num,
+    #app .pointer-hint,
+    #app .controller,
+    #app .control-menu-item,
+    #app .vote-root,
+    #app .side>div
+) {
+    color: var(--lg-text);
+}
+
+
+/* ==========================================================================
+   ㉘ 网校播放页（课堂）：**按真实 DOM** 覆盖（用户 DevTools 2026-10-04）
+   --------------------------------------------------------------------------
+   实证结构（这一页**没有** .player-wrap / .class-room，所以 ㉓㉖ 那两套选择器全落空）：
+       div#app.lfe-vars
+         div.top-progress
+         nav.lfe-body   style="background-color: rgb(52,73,94); color: rgb(221,221,221)"
+         div.main-container
+           div.wrapped.lfe-body.header-layout.player
+         main.wrapped.lfe-body   style="background-color: rgb(239,239,239)"   ← 课程信息所在的整块
+         div.wrapped.lfe-body    style="background-color: rgb(51,51,51)"
+         div.full-container      ← 里面是 .card.padding-default（课程信息 / 相关文件）
+   ★ 这些背景与文字色**全是内联**：background 我们用 !important 压；
+     color 按项目不变式**不允许** !important，改由脚本在网校页剥掉内联 color（见 switch.user.js 的 stripInlineTheme）。
+   ========================================================================== */
+/* ★ 画布：**暗层只在显式深色时出现**。
+   用户指出："壁纸本身不是暗的，是上面铺了暗层" —— 完全正确：
+   之前这里写成 linear-gradient(light-dark(白洗, 84%黑), …) 叠在壁纸上，
+   它依赖 light-dark() 的解析；那条链只要在网校没落到 light，浅色下也会铺上 84% 黑，
+   于是"壁纸不暗、页面却发暗"。现在改成**按属性明确给**，不再经过 light-dark()：
+     默认（未指定/跟随系统）：只铺壁纸，不加任何层
+     显式浅色：壁纸 + 34% 白轻提亮（保留你的壁纸，只是别太沉）
+     显式深色：壁纸 + 84% 黑压暗 */
+/* ★ 这里原先还有一份**更早版本**的画布三连（深色 84%）——
+   它与上面那条统一画布规则特异性相同、位置更靠后，于是把 72% 的新规则压住了，
+   表现就是"跟随系统/深色下壁纸被抹掉、直接黑掉"。已删除，画布只保留**唯一一处**定义。 */
+
+/* ② 结构层透明：底交给画布（浅色已洗白 / 深色已压暗） */
+html,
+body,
+#app,
+#app.lfe-vars,
+.lfe-vars,
+.main-container,
+.wrapped.lfe-body,
+main.wrapped.lfe-body,
+.header-layout.player,
+.full-container {
+    background-color: transparent !important;
+    background-image: none !important;
+    color: var(--lg-text);
+}
+
+/* 例外：html 是画布 —— 它的背景由上面那三条（默认 / 浅色 / 深色）负责，
+   这里不再重复声明，避免把上面的属性驱动规则又覆盖回 light-dark() 版本。 */
+
+/* ② 侧栏 / 顶栏：内联深色压掉，换成玻璃 */
+nav.lfe-body {
+    background-color: light-dark(
+        color-mix(in srgb, #ffffff 60%, transparent),
+        var(--lg-nav-dark)
+    ) !important;
+    border-radius: var(--lg-radius) !important;
+    box-shadow: inset 0 1.5px 0 var(--lg-rim-color) !important;
+    backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat));
+    -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat));
+    color: var(--lg-text);
+}
+
+/* ③ 课程信息卡片（.card.padding-default）：走卡片玻璃 */
+.full-container .card,
+.full-container .padding-default {
+    background-color: light-dark(
+        color-mix(in srgb, #ffffff 40%, transparent),
+        var(--lg-panel-dark)
+    ) !important;
+    background-image:
+        radial-gradient(86% 54% at 13% -16%,
+            var(--lg-spec-color) 0%,
+            rgba(255, 255, 255, 0) 58%),
+        linear-gradient(160deg, var(--lg-sheen), transparent 42%) !important;
+    border: 1px solid var(--lg-border) !important;
+    border-radius: var(--lg-radius) !important;
+    box-shadow:
+        inset 0 1.5px 0 var(--lg-rim-color),
+        inset -1px -1px 0 var(--lg-shade),
+        0 8px 30px var(--lg-shadow-color) !important;
+    color: var(--lg-text);
+}
+
+/* ④ 属性驱动兜底：整页几个面一起换（不经过 light-dark()） */
+html[data-sl-theme="light"] :is(.main-container, .wrapped.lfe-body, main.wrapped.lfe-body, .full-container .card) {
+    background-color: color-mix(in srgb, #ffffff 42%, transparent) !important;
+    color: #1f2329;
+}
+
+html[data-sl-theme="dark"] :is(.main-container, .wrapped.lfe-body, main.wrapped.lfe-body, .full-container .card) {
+    background-color: var(--lg-panel-dark) !important;
+    color: #f2f5f8;
+}
+
+/* ⑤ 顶部进度条容器不铺底 */
+.top-progress {
+    background-color: transparent !important;
+}
+
+/* ⑥ 兼容：带 .player-wrap/.class-room 的那套页面（另一支课堂模板）继续沿用 ㉓㉖ */
+
+/* ==========================================================================
+   ㉙ 网校课程信息卡：**内部不再各铺一层玻璃**（用户：「这块多层玻璃」）
+   --------------------------------------------------------------------------
+   实证 DOM（用户 DevTools）：
+       main.wrapped.lfe-body
+         div.full-container[currenttemplate="LessonClassroom"]
+           div.card.padding-default
+             div[slot="header"]
+               div.category          ← 选中的「课程信息」（蓝条，状态色，保留）
+             div
+   我给 .full-container .card 铺了玻璃，而它内部的头部 / 分类条又各有一层底，
+   于是叠成"多层玻璃"。按本项目一贯做法：玻璃只留**最外层**，内部一律透明。
+   ★ 例外：.category 的蓝底/字色是**状态色**（当前选中的标签页），不透明化。
+   ========================================================================== */
+.full-container .card > div,
+.full-container .card [slot="header"],
+.full-container .card > div > div:not(.category),
+.full-container .card :is(header, footer, section, ul, li:not(.selected), .content:not(.category)) {
+    background-color: transparent !important;
+    background-image: none !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+/* 两种主题下一并保持透明 */
+html[data-sl-theme="light"] .full-container .card > div,
+html[data-sl-theme="dark"] .full-container .card > div,
+html[data-sl-theme="light"] .full-container .card [slot="header"],
+html[data-sl-theme="dark"] .full-container .card [slot="header"] {
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+/* 卡片本身只保留一层玻璃（去掉 ㉗ 生成块可能带来的重复底） */
+.full-container .card {
+    backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat)) !important;
+    -webkit-backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat)) !important;
+}
+
+/* ==========================================================================
+   ㉚ 网校页脚：浅色下的白字（用户：「底下这些文字浅色模式下仍为白色导致看不清」）
+   --------------------------------------------------------------------------
+   实证 DOM（用户 DevTools，课堂页底部）：
+       div#app.lfe-vars > div.main-container > div.wrapped.lfe-body
+         div.footer
+           p > a[href="…/manual/class"] class="color-none" 用户协议
+             | a … 售后政策 | a … 报名帮助 | a … 系统技术要求
+           p 2013 - 2026 ，洛谷 © Developed by the Luogu Dev Team
+           p All rights reserved. 沪ICP备18008322号-1
+   这些文字是**白色**（.footer 自己的颜色），浅色模式下等于白底白字。
+   处理：.footer 及其 p / a 统一走主题正文色与次要色。
+   ★ 特异性写深一层（.main-container .footer …）以压过原产物的 a.color-none[data-v-*]；
+     color 一律不用 !important（项目不变式）。
+   ========================================================================== */
+.main-container .footer,
+.wrapped.lfe-body .footer,
+.footer p,
+.footer a,
+.footer a.color-none,
+.main-container .footer a.color-none {
+    color: var(--lg-text-weak);
+}
+
+.footer a:hover {
+    color: var(--lg-text);
+}
+
+/* 版权行比链接再弱一档 */
+.footer p:not(:first-child),
+.footer p:nth-of-type(n+2) {
+    color: var(--lg-text-weak);
+}
+
+/* 属性驱动兜底：两种主题都明确给色 */
+html[data-sl-theme="light"] .main-container .footer,
+html[data-sl-theme="light"] .footer p,
+html[data-sl-theme="light"] .footer a {
+    color: #4a5560;
+}
+
+html[data-sl-theme="dark"] .main-container .footer,
+html[data-sl-theme="dark"] .footer p,
+html[data-sl-theme="dark"] .footer a {
+    color: #c9d1db;
+}
+
+/* ==========================================================================
+   ㉛ 网校学习中心（/learn）：浅色下的文字与图标 + 标签栏多层玻璃
+   --------------------------------------------------------------------------
+   用户反馈：「文字和图表在浅色模式下看不清，另外多层玻璃」
+   实证 DOM（用户 DevTools，2026-10-04，UserLearning 模板）：
+       main.wrapped.lfe-body
+         div.full-container[currenttemplate="UserLearning"]
+           div.card.padding-default
+             div[slot="header"] > div.category        ← 我的课程 / 正在学习（**标签栏容器**）
+           div.card.padding-default
+             h3 直播课程提醒
+             ul > li.lesson-item
+               div.row[style="padding: .5em .8em"]
+                 span.icon[title="视频直播"] > svg.svg-inline--fa > path[fill="currentColor"]
+                 div.column > a.name.color-default[href="/classroom/…"] 进阶图论
+   两个坑：
+     ① `.category` 在**这一页是标签栏容器**（不是状态片），它自己的底又叠了一层玻璃；
+        上一版我按状态片把它排除在外，所以在学习中心仍叠着。这里只把它的**背景**透明化，
+        **颜色**仍按状态走（选中的那个标签的强调色不受影响）。
+     ② `a.color-default` 在网校的语义是**浅色文字**（原本配深底导航），放到浅色正文里就看不见；
+        而 `span.icon` 里的 svg 用的是 fill="currentColor"，所以名字不着色，图标也一起发白。
+        处理：按属性给出明确的前景/次要色，覆盖整族（名字 / 图标 / 时间 / 标题 / 标签）。
+   ========================================================================== */
+/* ① 标签栏容器不再叠一层玻璃（背景透明、颜色保留） */
+.full-container .card [slot="header"],
+.full-container .card > div[slot="header"],
+.full-container .card .category {
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+html[data-sl-theme="light"] .full-container .card .category,
+html[data-sl-theme="dark"] .full-container .card .category {
+    background-color: transparent !important;
+    background-image: none !important;
+}
+
+/* ② 浅色下：名字 / 图标 / 时间 / 标题 / 标签统一给可读的前景色 */
+html[data-sl-theme="light"] :is(
+    .full-container .lesson-item .name,
+    .full-container .lesson-item a.name.color-default,
+    .full-container .lesson-item .column a,
+    .full-container .card h3,
+    .full-container .card h2,
+    .full-container .card h4,
+    .full-container .card .category
+) {
+    color: #1f2329;
+}
+
+html[data-sl-theme="light"] :is(
+    .full-container .lesson-item .icon,
+    .full-container .lesson-item .time,
+    .full-container .lesson-item span.icon svg,
+    .full-container .lesson-item svg path
+) {
+    color: #4a5560;
+    fill: currentColor;
+}
+
+/* ③ 深色下对应给亮色 */
+html[data-sl-theme="dark"] :is(
+    .full-container .lesson-item .name,
+    .full-container .lesson-item a.name.color-default,
+    .full-container .lesson-item .column a,
+    .full-container .card h3,
+    .full-container .card h2,
+    .full-container .card h4
+) {
+    color: #f2f5f8;
+}
+
+html[data-sl-theme="dark"] :is(
+    .full-container .lesson-item .icon,
+    .full-container .lesson-item .time,
+    .full-container .lesson-item span.icon svg,
+    .full-container .lesson-item svg path
+) {
+    color: #c9d1db;
+    fill: currentColor;
+}
+
+/* ④ 不依赖属性也确保可读（没有属性时按主题走） */
+.full-container .lesson-item .name,
+.full-container .lesson-item a.name.color-default,
+.full-container .lesson-item .column a,
+.full-container .card h3 {
+    color: var(--lg-text);
+}
+
+.full-container .lesson-item .icon,
+.full-container .lesson-item .time {
+    color: var(--lg-text-weak);
+}
+
+/* ==========================================================================
+   ㉜ 网校聊天消息文字：浅色下看不清（用户：「聊天框文字在浅色下看不清」）
+   --------------------------------------------------------------------------
+   实证 DOM（用户 DevTools）：
+       div.player-wrap.class-room > div.side > div > … > div.side-content
+         > div.chats-wrap > div.chats > p
+   消息正文用的是网校自己的**浅灰**（原本配深底），放到浅色玻璃上就发白。
+   处理：只给**消息正文**（p）明确前景色；
+   ★ 用户名是 <a>（蓝/绿链接色）—— 那是语义色，**不覆盖**；
+     ★ 被 @ 引用时那一行会有浅蓝高亮底，同样属于语义，不动。
+   ========================================================================== */
+html[data-sl-theme="light"] .player-wrap.class-room .chats > p {
+    color: #1f2329;
+}
+
+html[data-sl-theme="dark"] .player-wrap.class-room .chats > p {
+    color: #eef2f7;
+}
+
+/* 无属性（跟随系统）时也有兜底 */
+.player-wrap.class-room .chats > p {
+    color: var(--lg-text);
+}
+
+/* 用户名/提及这些 <a> 一律放行（语义色），并给一点可读的对比 */
+html[data-sl-theme="light"] .player-wrap.class-room .chats > p a {
+    color: #1a6fd4;
+}
+
+html[data-sl-theme="dark"] .player-wrap.class-room .chats > p a {
+    color: #6cb2ff;
+}
+
+/* ==========================================================================
+   ㉝ 网校标签栏：**未选中项**的文字色（用户：「浅色模式下未选中项不应该是黑色吗」）
+   --------------------------------------------------------------------------
+   实证 DOM：ul.items > li（未选中，带内联 color）+ li.selected（内联背景/文字色）。
+   未选中项的浅色是**内联**写死的（配深底导航），普通规则压不过内联 ——
+   所以这里两手：
+     ① CSS 按属性给出明确前景（浅 #1f2329 = 正文黑 / 深 #e7eaee）；
+     ② 由脚本 stripInlineTheme 把**未选中项**的内联 color 剥掉（.selected 一律跳过，
+        它的内联背景/文字色是状态色，必须原样保留）。
+   ========================================================================== */
+html[data-sl-theme="light"] .player-wrap.class-room .tab .items > li:not(.selected),
+html[data-sl-theme="light"] .player-wrap.class-room .tab .items > li:not(.selected) a,
+html[data-sl-theme="light"] .full-container .card .category .items > li:not(.selected),
+html[data-sl-theme="light"] .full-container .card .category .items > li:not(.selected) a {
+    color: #1f2329;
+}
+
+html[data-sl-theme="dark"] .player-wrap.class-room .tab .items > li:not(.selected),
+html[data-sl-theme="dark"] .player-wrap.class-room .tab .items > li:not(.selected) a,
+html[data-sl-theme="dark"] .full-container .card .category .items > li:not(.selected),
+html[data-sl-theme="dark"] .full-container .card .category .items > li:not(.selected) a {
+    color: #e7eaee;
+}
+
+/* 悬停时用强调色（状态语义：可点） */
+html[data-sl-theme="light"] .player-wrap.class-room .tab .items > li:not(.selected):hover a,
+html[data-sl-theme="dark"] .player-wrap.class-room .tab .items > li:not(.selected):hover a {
+    color: light-dark(#1a6fd4, #6cb2ff);
+}
+
+/* 无属性（跟随系统）时的兜底 */
+.player-wrap.class-room .tab .items > li:not(.selected),
+.player-wrap.class-room .tab .items > li:not(.selected) a {
+    color: var(--lg-text);
+}
+
+/* ==========================================================================
+   ㉞ 网校首页（/，Home 模板）：去掉白色挡板，露出壁纸；深色覆盖暗层
+   --------------------------------------------------------------------------
+   用户：「拉取网校首页的源代码，开始适配，把这个白色挡板去掉，露出壁纸，深色模式覆盖暗层」。
+   实证 DOM（用户 DevTools，2026-10-04）：
+       div#app.lfe-vars
+         div.lfe-body.homepage-main
+           div.header-layout.tiny
+           main.wrapped.lfe-body style="background-color: rgb(255, 255, 255)"   ← ★ 白色挡板（内联）
+             div.home-wrapper[currenttemplate="Home"]
+           div.footer-container
+           div.fix
+   ★ 源码侧的实证（这一步很重要）：
+     把 evidence/网校语料/css/ 下 **38 份** chunk CSS 与 loader.css 全文 grep 了
+     `home-wrapper` / `homepage-main` / `footer-container` / `header-layout` / `lfe-vars` / `wrapped`，
+     结果是 **0 条规则**（两边都是 0）—— 说明首页这几层的底色**不是样式表给的，而是内联 style**。
+     结论：这里必须用 !important（背景可以，项目不变式只禁 color !important），
+     同时由脚本 stripInlineTheme 把内联 background-color / color 剥掉（已覆盖 main.wrapped.lfe-body）。
+   ========================================================================== */
+/* ① 白色挡板一律透明：露出壁纸。
+   ★ 踩过的坑：同一个 <main> 在两次 DevTools 截图里**一次带 class、一次不带** ——
+       第一次：<main class="wrapped lfe-body" style="background-color: rgb(255,255,255)">
+       第二次：<main data-v-ad70ac82 style="background-color: rgb(255, 255, 255)">
+     所以这里必须用**结构选择器**（不依赖 class）：#app > main / .homepage-main > main 等，
+     带 class 的形态也照样列上（两条路都覆盖）。 */
+#app.lfe-vars > main,
+#app.lfe-vars > main.wrapped.lfe-body,
+.lfe-body.homepage-main > main,
+.homepage-main > main.wrapped.lfe-body,
+.homepage-main > main:not([class]),
+.lfe-body.homepage-main,
+.home-wrapper,
+.footer-container,
+.fix {
+    background-color: transparent !important;
+    background-image: none !important;
+}
+
+/* ② 深色：这里**不铺面板色**（曾经铺 --lg-panel-dark，即一整块不透明深色），
+   否则显式深色会比"跟随系统的深色"明显更黑 —— 用户反馈「深色模式和跟随系统的深色暗层不一样黑」。
+   统一约定：**首页 main 在三种模式下都透明，暗层只由画布（html）承担**，
+   而画布里"跟随系统"和"显式深色"用的是同一个 72%，于是两者完全一致。 */
+html[data-sl-theme="dark"] #app.lfe-vars > main,
+html[data-sl-theme="dark"] .lfe-body.homepage-main > main,
+html[data-sl-theme="dark"] .homepage-main > main {
+    background-color: transparent !important;
+    background-image: none !important;
+}
+
+/* ③ 浅色：一样透明（用户要的是「露出壁纸」，加白反而又成了一层挡板） */
+html[data-sl-theme="light"] #app.lfe-vars > main,
+html[data-sl-theme="light"] .lfe-body.homepage-main > main,
+html[data-sl-theme="light"] .homepage-main > main {
+    background-color: transparent !important;
+    background-image: none !important;
+}
+
+/* ④ 无属性（跟随系统）同样透明 —— 三种模式一条口径，避免"暗层不一样黑" */
+#app.lfe-vars > main,
+.homepage-main > main {
+    background-color: transparent !important;
+    background-image: none !important;
+}
+
+/* ⑤ 页脚容器与右上角固定层不铺底 */
+html[data-sl-theme="light"] .footer-container,
+html[data-sl-theme="dark"] .footer-container,
+.homepage-main .fix {
+    background-color: transparent !important;
+    background-image: none !important;
+}
+
+/* ==========================================================================
+   ㉟ 网校首页卡片：白色卡片换成玻璃 + 深浅适配（用户：「把这些白色卡片都换成玻璃，适配深浅色」）
+   --------------------------------------------------------------------------
+   实证 DOM（用户 DevTools，2026-10-04，Home 模板）：
+       div.home-wrapper[currenttemplate="Home"]
+         div.top
+         div.title.select-title 最近在学
+         div.course-container
+           div > div.courses.recent-courses
+             div.item.course        ← 白卡（课程）★ 换成完整玻璃
+           a.link-bottom.color-default 查看更多
+         div.title.select-title 筛选课程
+         div.course-section-select
+         div.course-container
+           div.wrap               ← 分类卡（红/绿/蓝，**分类色是语义**）★ 只加玻璃层，保留底色
+           a.link-bottom.color-default 查看所有课程
+   ★ 两类卡分开处理，是刻意的：
+     · .item.course 原本是白底 → 整块换成玻璃（浅 40% 白 / 深 --lg-panel-dark）；
+     · .wrap 原本带分类色（编程入门=红 / 算法基础=绿 / 算法进阶=蓝）→
+       只叠"玻璃三件"（镜面光斑 + 斜向缎面 + 亮上缘/内发光）与模糊，**不动它的底色**，
+       否则等于把分类语义抹掉。
+   ★ 容器（.course-container / .courses / .course-section-select / .top）一律透明，避免多层玻璃。
+   ========================================================================== */
+/* ① 容器透明（玻璃只给卡片） */
+.home-wrapper .course-container,
+.home-wrapper .courses,
+.home-wrapper .course-section-select,
+.home-wrapper .top,
+.home-wrapper > div {
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+/* ② 课程卡 → 玻璃。
+   ★★ 关键修正（用户：「他这个的结构是鼠标悬浮消失露出后面的文字，重写逻辑让鼠标不在的时候
+      后面隐藏不就得了」）：
+      这张卡原本是「**封面 + 悬浮露出背面文字**」的设计 —— 我上一版直接改写它的
+      background-image，等于把封面那层抹掉，于是背面文字**一直露着**（截图里文字叠在一起）。
+      现在两件事：
+        ① 玻璃的"面"改挂 **::after**（绝对定位 + pointer-events:none），
+           **不再动卡片自己的 background-image**（封面还给它们）；
+        ② 背面文字默认隐藏、仅悬停显示（见下面 ⑥ 段）。 */
+.home-wrapper .item.course {
+    background-color: light-dark(
+        color-mix(in srgb, #ffffff 40%, transparent),
+        var(--lg-panel-dark)
+    ) !important;
+    border: 1px solid var(--lg-border) !important;
+    border-radius: var(--lg-radius) !important;
+    box-shadow:
+        inset 0 1.5px 0 var(--lg-rim-color),
+        inset -1px -1px 0 var(--lg-shade),
+        0 8px 30px var(--lg-shadow-color) !important;
+    backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat)) !important;
+    -webkit-backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat)) !important;
+    color: var(--lg-text);
+    position: relative;
+}
+
+/* 玻璃的镜面光斑 + 斜向缎面：挂在伪元素上，不占卡片自己的 background-image */
+.home-wrapper .item.course::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background-image:
+        radial-gradient(86% 54% at 13% -16%,
+            var(--lg-spec-color) 0%,
+            rgba(255, 255, 255, 0) 58%),
+        linear-gradient(160deg, var(--lg-sheen), transparent 42%);
+    background-repeat: no-repeat;
+    z-index: 1;
+}
+
+/* ③ 分类卡：**保留分类色**，只叠玻璃的"面"。
+   ★★★ 这一步是把前面三次失败一次解决的地方（用户 DevTools 实证）：
+      实证结构 = div.course-container > div.wrap > div.card > div.brief
+        · .brief（360 × 156）＝ **文字块**（标题 / 三行说明 / 按钮）
+        · 封面是它的底层/兄弟元素，靠 position/z-index 盖在文字上，悬停时让开
+          —— 即用户说的「鼠标悬浮消失露出后面的文字」。
+      ❌ 我先后踩了三个坑：
+         ① 在 .wrap 上写 backdrop-filter  → 它**创建层叠上下文**，封面的 z-index 被重排，
+            盖不住文字（文字一直露着）；
+         ② 把玻璃挪到 .wrap::after          → 伪元素带 z-index 盖在内容之上，
+            它的 backdrop-filter **把卡片自己的封面和文字一起糊掉**（用户：「emmmm」+ 满屏糊）；
+         ③ 试图用 opacity 隐藏文字          → 方向本身就错了。
+      ✅ 正解：**玻璃的面放回 .wrap 自己的 background-image** ——
+            background-image 在内容之下绘制（正是玻璃该在的位置），
+            而且它**不创建层叠上下文**（不像 backdrop-filter / filter / isolation）。
+            同时**去掉模糊**：这一族卡片不做 backdrop-filter，换取层叠正确。
+            分类色仍在 .wrap 的 background-color 上，我们**不碰**它。 */
+.home-wrapper .wrap {
+    background-image:
+        radial-gradient(86% 54% at 13% -16%,
+            var(--lg-spec-color) 0%,
+            rgba(255, 255, 255, 0) 58%),
+        linear-gradient(160deg, var(--lg-sheen), transparent 42%) !important;
+    background-repeat: no-repeat !important;
+    border: 1px solid var(--lg-border) !important;
+    border-radius: var(--lg-radius) !important;
+    box-shadow:
+        inset 0 1.5px 0 var(--lg-rim-color),
+        inset -1px -1px 0 var(--lg-shade),
+        0 8px 30px var(--lg-shadow-color) !important;
+}
+
+/* ★ 撤回了：这里曾经把 .item.course 的"背面文字"默认设为 opacity:0 —— 错了。
+   实证（用户：「最近在学应该改回去啊，现在看不见字了」）：
+     「最近在学」那一排是**普通卡片**（缩略图 + 标题 + 回放截止 + 「去学习」按钮 **一直可见**），
+     不是"封面盖住背面"那种交互卡；只有**筛选课程**那一排（.wrap）才是悬浮露背面的。
+   所以"默认隐藏、悬停显示"这条逻辑**只作用于 .wrap 家族**（见 ㊱ 段末尾）。 */
+/* ④ 属性驱动兜底：深浅两态都明确给一次（白卡） */
+html[data-sl-theme="light"] .home-wrapper .item.course {
+    background-color: color-mix(in srgb, #ffffff 40%, transparent) !important;
+    color: #1f2329;
+}
+
+html[data-sl-theme="dark"] .home-wrapper .item.course {
+    background-color: var(--lg-panel-dark) !important;
+    color: #f2f5f8;
+}
+
+/* ⑤ 卡片里的标题与说明文字跟着主题走 */
+html[data-sl-theme="light"] .home-wrapper :is(.item.course, .wrap) :is(h1, h2, h3, h4, .name, .title) {
+    color: #1f2329;
+}
+
+html[data-sl-theme="dark"] .home-wrapper :is(.item.course, .wrap) :is(h1, h2, h3, h4, .name, .title) {
+    color: #f2f5f8;
+}
+
+/* ★★★ 第十次修正（也是最后一次碰这里）：**撤回所有对分类卡内部的改动**。
+   复盘：我先后猜过三次 ——
+     ① 把 .card 与 .brief 一起透明化 → 用户：「还有这个白色卡片，直接移除」之后我又做过头；
+     ② 把 .card 与 .brief 一起 opacity:0 → 用户：「上面文字怎么全没了」（卡上空白）；
+     ③ 只隐藏 .brief → 用户：「这啥东西」（背面文字全露着，封面不在）。
+   三次都没猜中这一层的真实分工 —— 说明**我没有这张卡的准确 DOM**。
+   按项目铁律（不猜类名 / 能拿到证据就别猜），这里停止改动：
+     · 卡片内部（.card / .brief 及其子元素）**一律不碰**，交回网校自己的交互；
+     · 只保留**外壳**那层：容器透明 + .wrap 上叠玻璃（见 ㉟ 段）。
+   要精准适配这张卡，需要一行面包屑 + 说明"封面是哪个元素、背面文字是哪个元素"。 */
+/* ==========================================================================
+   ㊱ 网校首页：分类卡里的白色内卡**直接移除**（用户：「还有这个白色卡片，直接移除」）
+   --------------------------------------------------------------------------
+   实证 DOM（用户 DevTools，2026-10-04，Home 模板）：
+       div.home-wrapper > div.course-container > div.wrap        ← 分类卡（红/绿/蓝）
+         div.card                                               ← ★ 白色内卡（要移除的那层）
+           div.brief
+             h3.lfe-h3.main-title 洛谷入门计划【后期】
+             div.row.lfe-caption > div.title 内容
+             div.row.lfe-caption > div.content 适用于学习完 C++ 语言的…
+   处理：把 .wrap 里的 .card / .brief 整层设为透明（背景 / 描边 / 阴影 / 模糊全去掉），
+   让说明文字**直接落在分类卡上** —— 还是那条原则：一层区域只留一个承载体。
+   ★ 只作用于 `.wrap` 内部的 .card，不碰首页其它位置的 .card（避免误伤）。
+   ========================================================================== */
+/* ★★ 结构澄清（用户两次反馈后定论）：
+       div.wrap                      ← 分类卡（红/绿/蓝底 + 玻璃）
+         div.card                    ← **封面那层**（正面）—— 完全不动，含它自己的背景图
+           div.brief                 ← **背面文字**（标题 + 说明 + 标签 + 了解详情）
+   之前我把 .card 与 .brief 一起透明化、又一起 opacity:0，于是卡上**什么都没有**
+   （用户：「上面文字怎么全没了」）。
+   现在只处理 .brief：它是"白色卡片"本体（用户最早说「还有这个白色卡片，直接移除」），
+   背景交回外层，自己不留底。 */
+/* --------------------------------------------------------------------------
+   ★★ 分类卡（.wrap）的「背面」默认隐藏、仅悬停显示
+   --------------------------------------------------------------------------
+   用户连着两次指出同一件事：
+     「他这个的结构是鼠标悬浮消失露出后面的文字，重写逻辑让鼠标不在的时候后面隐藏不就得了」
+   我上一版把这条逻辑**只写给了 .item.course**（"最近在学"那张卡），而你截图里这两排
+   （洛谷入门计划【前期/后期】、信奥入门训练营【前期/后期】）其实是 **.wrap 分类卡** ——
+   所以"没用"。这里把同一条逻辑补到 .wrap 家族。
+   实证 DOM：div.course-container > div.wrap > div.card > div.brief
+               > h3.lfe-h3.main-title / div.row.lfe-caption > div.title / div.content
+   做法：背面容器（.card 与 .brief）默认 opacity:0，:hover / :focus-within 才显示；
+        .wrap 自己的封面背景图**不动**（它是正面那层，原本的交互会把它隐掉）。 */
+/* ==========================================================================
+   ㊲ 网校首页「学习体系」大图：用**用户抠好的图**替换，并给玻璃承载层
+   --------------------------------------------------------------------------
+   用户：「把这个抠图后用玻璃承载替换」。
+   实证（用户 DevTools + 我把 SVG 下下来逐层看过）：
+       div.home-wrapper > img[src="https://fecdn.luogu.com.cn/yugu/course-level.svg?b1265f3"]
+       尺寸 1200 × 320，style="max-width: 100%; width: 100%"
+   SVG 内部结构（evidence/网校语料/course-level.svg，457 KB，文字已转 path）：
+     · <rect width="1200" height="320" fill="white"/>   ← **白底板**（唯一一个整幅尺寸的 rect）
+     · 若干**短路径**（500~900 字符）用平板色 #9DC3E6 / #5B9BD5 / #70AD47
+       —— 它们是蓝色/绿色的**面板衬底**（圆角矩形，路径短）
+     · 其余几千字符的 fill="white" / "black" 路径全是**文字笔画**，必须保留
+     · fill="url(#paint0_linear_7969_84)" 只有一个元素：彩虹进度带（#FF4400→…→#9254DE，
+       fill-opacity=".8"）—— 那是语义图形，保留
+   ★ 结论：**抠图**＝去掉「白底板 + 平板色短路径」，保留文字 / 色块 / 彩虹带；
+     这一步由脚本在网校页 fetch 改写 SVG 完成（457 KB 不适合内嵌进样式表），
+     CSS 这边只负责给它一个**玻璃承载层**。
+   ========================================================================== */
+/* ★ 换图由下面那条 content: url(...) 完成（纯 CSS），所以脚本那块已删除 ——
+   img 的 src 属性始终是网校原来的 course-level.svg，选择器用 [src*="course-level"] 就够，
+   不需要 data-sl-level 标记或图床地址匹配（用户：「js 脚本里不用适配了吧，删掉那块」）。 */
+.home-wrapper > img[src*="course-level"] {
+    background-color: light-dark(
+        color-mix(in srgb, #ffffff 38%, transparent),
+        var(--lg-panel-dark)
+    ) !important;
+    background-image:
+        radial-gradient(86% 54% at 13% -16%,
+            var(--lg-spec-color) 0%,
+            rgba(255, 255, 255, 0) 58%),
+        linear-gradient(160deg, var(--lg-sheen), transparent 42%) !important;
+    border: 1px solid var(--lg-border) !important;
+    border-radius: var(--lg-radius) !important;
+    box-shadow:
+        inset 0 1.5px 0 var(--lg-rim-color),
+        inset -1px -1px 0 var(--lg-shade),
+        inset 0 0 22px var(--lg-glow),
+        0 8px 30px var(--lg-shadow-color) !important;
+    backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat)) !important;
+    -webkit-backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat)) !important;
+    padding: 10px !important;
+    box-sizing: border-box !important;
+    /* ★ 换成**用户自己抠好并上传**的那张（用户：「你抠图扣错了，我扣好上传云盘了」）。
+       两条路都写上，互为兜底：
+         · 脚本把 img.src 直接指到这张（见 switch.user.js 的 cutLevelPanel）；
+         · 这里再用 content: url(...) 覆盖一次 —— 即使没装脚本，图也是对的。
+       两者指向同一个地址，同时生效也不冲突。 */
+    content: url("https://cdn.luogu.com.cn/upload/image_hosting/br4fvjz0.webp") !important;
+}
+
+/* 属性驱动兜底（深浅各给一次明确值） */
+html[data-sl-theme="light"] .home-wrapper > img[src*="course-level"] {
+    background-color: color-mix(in srgb, #ffffff 38%, transparent) !important;
+}
+
+html[data-sl-theme="dark"] .home-wrapper > img[src*="course-level"] {
+    background-color: var(--lg-panel-dark) !important;
+}
+
+/* ==========================================================================
+   ㊳ 网校首页：去掉几条**整行白条**（用户连发三张图：「去除白块」「是这些」）
+   --------------------------------------------------------------------------
+   实证（用户 DevTools，2026-10-04，Home 模板，选中项尺寸都写明了）：
+       a.link-bottom.color-default        1200 × 56   ← 「查看更多」/「查看所有课程」
+       div.container                      1264 × 64   ← 顶栏那一行（header-layout.tiny > .container）
+       div.link-container                              ← 顶栏里的链接容器
+   这三条都是**整幅宽度的白条**，把壁纸挡成一横条一横条的。
+   ★ 只点这几个类名，且 .container 必须带 .header-layout 前缀 ——
+     .container 是全站通用的类名，裸写会波及所有页面（本项目踩过同类坑）。
+   ========================================================================== */
+.home-wrapper a.link-bottom,
+.home-wrapper a.link-bottom.color-default,
+.homepage-main .header-layout .container,
+.homepage-main .header-layout .link-container,
+.homepage-main .header-layout .left,
+.homepage-main .header-layout .mobile-action {
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+/* ★★ 补漏（用户：「这上边这个大白块怎么还在」）：
+   上一轮我只清了 .header-layout 的**子元素**（.container / .link-container / .left / .mobile-action），
+   漏了**它自己** —— 而早期 ㉕ 段有一条 `.header-layout { 导航玻璃 }`（--lg-nav-alpha 34% 白），
+   于是首页头部仍是一条 1264 × 64 的白带（DevTools 选中项尺寸就是它）。
+   这里把首页头部本体也设成透明（只针对 .homepage-main 里的头部，其它页面的导航玻璃不受影响）。 */
+.homepage-main > .header-layout,
+.homepage-main .header-layout.tiny,
+.lfe-body.homepage-main > .header-layout.tiny {
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+/* 两种主题下都是透明（属性驱动兜底） */
+html[data-sl-theme="light"] .homepage-main .header-layout.tiny,
+html[data-sl-theme="dark"] .homepage-main .header-layout.tiny {
+    background-color: transparent !important;
+    background-image: none !important;
+}
+
+/* 两种主题下都是透明（属性驱动兜底） */
+html[data-sl-theme="light"] .home-wrapper a.link-bottom,
+html[data-sl-theme="dark"] .home-wrapper a.link-bottom,
+html[data-sl-theme="light"] .homepage-main .header-layout .container,
+html[data-sl-theme="dark"] .homepage-main .header-layout .container {
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+}
+
+/* ==========================================================================
+   ㊴ 网校：SweetAlert2 弹窗（「复制成功」这类）用玻璃 + 深浅适配
+   --------------------------------------------------------------------------
+   用户：「把这种窗口用玻璃适配，注意深浅色」。
+   实证 DOM（用户 DevTools，2026-10-04，网校播放页点「复制笔记」）：
+       <html class="no-js swal2-shown swal2-height-auto">
+       <body class="swal2-shown swal2-height-auto" style="padding-right: 15px">
+         <div id="app" class="lfe-vars" aria-hidden="true"></div>   ← SA2 把页面藏起来
+         <div class="swal2-container swal2-center swal2-fade swal2-show">
+           <div class="swal2-popup swal2-modal swal2-show" role="dialog" aria-modal="true">
+             div.swal2-header / div.swal2-content / div.swal2-actions / div.swal2-footer
+   ★ 为什么网校这边没生效：我这套 SA2 玻璃规则**只写在 www 域块里** ——
+     @-moz-document 按域生效，网校（class.luogu.com.cn）拿不到，所以那边还是 SA2 自带浅色皮肤。
+   这里补一份网校版，配方与 ⑦-b / ⑦-c 完全一致（镜面光斑 + 斜向缎面 + 亮上缘 + 暗下缘 +
+   内发光 + 模糊 + 描边 + 圆角）。深浅两条路都写：light-dark() 与 data-sl-theme 属性驱动。
+   ★ 遮罩只给居中弹窗（.swal2-center），toast 形态不遮罩 —— 与 www 侧同一条判断。
+   ========================================================================== */
+/* ① 遮罩：居中弹窗才压暗 + 模糊；toast 完全透明 */
+.swal2-container.swal2-center {
+    background-color: var(--lg-mask) !important;
+    -webkit-backdrop-filter: blur(6px) saturate(120%);
+    backdrop-filter: blur(6px) saturate(120%);
+}
+
+.swal2-container:not(.swal2-center) {
+    background-color: transparent !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+
+/* ② 弹窗本体：与全站卡片同一套玻璃（网校没有 --theme-card-background，用 #fff 兜） */
+.swal2-container .swal2-popup,
+.swal2-popup,
+body > .swal2-container .swal2-popup {
+    background-color: light-dark(
+        color-mix(in srgb, #ffffff 42%, transparent),
+        var(--lg-pop-dark)
+    ) !important;
+    background-image:
+        radial-gradient(86% 54% at 13% -16%,
+            var(--lg-spec-color) 0%,
+            rgba(255, 255, 255, 0) 58%),
+        linear-gradient(160deg, var(--lg-sheen), transparent 42%) !important;
+    border: 1px solid var(--lg-border) !important;
+    border-radius: var(--lg-radius) !important;
+    box-shadow:
+        inset 0 1.5px 0 var(--lg-rim-color),
+        inset -1px -1px 0 var(--lg-shade),
+        inset 0 0 22px var(--lg-glow),
+        0 16px 46px var(--lg-shadow-color-hi) !important;
+    backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat)) !important;
+    -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat)) !important;
+    color: var(--lg-text);
+}
+
+/* ③ 属性驱动兜底：深浅两态各给一次明确值 */
+html[data-sl-theme="light"] .swal2-container .swal2-popup,
+html[data-sl-theme="light"] .swal2-popup {
+    background-color: color-mix(in srgb, #ffffff 42%, transparent) !important;
+    color: #1f2329;
+}
+
+html[data-sl-theme="dark"] .swal2-container .swal2-popup,
+html[data-sl-theme="dark"] .swal2-popup {
+    background-color: var(--lg-pop-dark) !important;
+    color: #f2f5f8;
+}
+
+/* ④ 标题 / 正文 / 底部：跟着主题走（SA2 自带 #595959 / #545454，暗底上看不见） */
+.swal2-container .swal2-title,
+.swal2-container .swal2-content,
+.swal2-container .swal2-html-container,
+.swal2-container .swal2-footer {
+    color: var(--lg-text);
+}
+
+/* ⑤ 按钮：玻璃胶囊（主按钮保留强调色文字，取消按钮用次要色） */
+.swal2-container .swal2-actions button {
+    background-color: light-dark(
+        color-mix(in srgb, #ffffff 40%, transparent),
+        var(--lg-soft-dark)
+    ) !important;
+    border: 1px solid var(--lg-border) !important;
+    border-radius: var(--lg-radius-sm) !important;
+    box-shadow: inset 0 1.5px 0 var(--lg-rim-color) !important;
+    backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat));
+    -webkit-backdrop-filter: blur(var(--lg-card-blur)) saturate(var(--lg-sat));
+    color: var(--lg-text);
+    transition: translate .2s ease, border-color .2s ease, box-shadow .2s ease;
+}
+
+.swal2-container .swal2-actions button:hover {
+    translate: 0 -1px;
+    border-color: var(--lfe-color--primary, #3498db) !important;
+    box-shadow: inset 0 1.5px 0 var(--lg-rim-color), 0 8px 24px var(--lg-shadow-color-hi) !important;
+}
+
+/* 成功图标的三块动画辅助白块：透明（同 www 侧，否则玻璃上会出现灰盘） */
+.swal2-container .swal2-icon.swal2-success .swal2-success-circular-line-left,
+.swal2-container .swal2-icon.swal2-success .swal2-success-circular-line-right,
+.swal2-container .swal2-icon.swal2-success .swal2-success-fix {
+    background-color: transparent !important;
+}
+
+/* ── 头像 / 统计块 ── */
+.avatar, .avatar-top {
+    border-radius: 999px !important;
+    box-shadow: 0 0 0 2px light-dark(rgba(255, 255, 255, .72), rgba(255, 255, 255, .30));
+}
+
+.avatar:hover, .avatar-top:hover {
+    scale: 1.08;
+}
+
+.stat {
+    color: var(--lg-text);
+}
+
+.icon-right-number {
+    color: var(--lfe-color--red-3, #e74c3c);
+}
+

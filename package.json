@@ -1,0 +1,21 @@
+{
+  "name": "bigballofmud-luogu",
+  "version": "0.1.0",
+  "private": true,
+  "description": "洛谷新版前端（columba / lfe）液态玻璃美化 —— 单文件 Tampermonkey 用户脚本。此 package.json 只服务本地开发工具，不参与交付。",
+  "license": "CC-BY-NC-SA-4.0",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "unbundle": "node tools/unbundle.mjs",
+    "unbundle:force": "node tools/unbundle.mjs --force",
+    "build": "node tools/bundle.mjs",
+    "build:inplace": "node tools/bundle.mjs --in-place",
+    "check": "node tools/bundle.mjs --check",
+    "verify": "node tools/verify.mjs",
+    "bump": "node tools/bump-version.mjs",
+    "test": "node tools/verify.mjs"
+  }
+}

@@ -1,0 +1,11 @@
+# 构建产物与临时目录（交付件本身是要提交的，不在此列）
+dist/
+.verify-tmp/
+node_modules/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

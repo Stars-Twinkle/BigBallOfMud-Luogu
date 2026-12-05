@@ -1,0 +1,20 @@
+# 这个仓库对换行极度敏感：
+#   src/ 与交付件必须能**逐字节**互相还原（tools/bundle.mjs --check 会断言）。
+#   Windows 上 core.autocrlf=true（MinGit 默认就是 true）会在检出时把 LF 改成 CRLF，
+#   于是 src/player/player.js 变成 CRLF，打包进交付件就成了 \r\n 转义，校验必然失败。
+# 所以：全部强制 LF，禁用任何换行转换。
+* text=auto eol=lf
+
+*.user.js text eol=lf
+*.js       text eol=lf
+*.mjs      text eol=lf
+*.css      text eol=lf
+*.html     text eol=lf
+*.json     text eol=lf
+*.md       text eol=lf
+
+# 二进制，别碰
+*.png binary
+*.jpg binary
+*.webp binary
+*.zip binary

@@ -1,0 +1,184 @@
+<div id="bom-player">
+    
+    <div class="pl-capsule is-idle" id="pl-capsule" role="button" tabindex="0"
+         aria-label="展开音乐播放器" title="展开音乐播放器">
+        <div class="pl-cover" id="pl-cover-capsule"></div>
+        <div class="pl-ring"></div>
+        <div class="pl-glyph" id="pl-glyph">
+            <svg viewBox="0 0 24 24"><path d="M9 7.5v9l7.5-4.5z"/></svg>
+        </div>
+    </div>
+
+    
+    <div class="pl-panel" id="pl-panel">
+        
+        <div class="pl-row">
+            <div class="pl-panel-cover" id="pl-cover-panel"></div>
+            <div class="pl-meta">
+                <div class="pl-title" id="pl-title"><span>未选择音频</span></div>
+                <div class="pl-sub" id="pl-sub">点封面选择文件，或拖入窗口</div>
+            </div>
+            <div class="pl-wave" id="pl-wave" aria-hidden="true"><i></i><i></i><i></i></div>
+        </div>
+
+        
+        <div class="pl-line">
+            <span id="pl-cur">0:00</span>
+            <div class="pl-track" id="pl-track">
+                <div class="pl-fill"></div>
+                <div class="pl-thumb"></div>
+            </div>
+            <span id="pl-dur">0:00</span>
+        </div>
+
+        
+        <div class="pl-controls">
+            <button class="pl-btn pl-mode" id="pl-mode" title="播放模式：顺序" aria-label="切换播放模式">↕</button>
+            <button class="pl-btn" id="pl-prev" title="上一首" aria-label="上一首">
+                <svg viewBox="0 0 24 24"><path d="M7 6h2v12H7zm10 0v12l-8-6z"/></svg>
+            </button>
+            <button class="pl-btn" id="pl-back" title="后退 10 秒" aria-label="后退 10 秒">
+                <svg viewBox="0 0 24 24"><path d="M11 6v12L4 12zM20 6v12l-7-6z"/></svg>
+            </button>
+            <button class="pl-btn pl-main" id="pl-play" title="播放 / 暂停" aria-label="播放">
+                <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            </button>
+            <button class="pl-btn" id="pl-fwd" title="前进 10 秒" aria-label="前进 10 秒">
+                <svg viewBox="0 0 24 24"><path d="M13 6v12l7-6zM4 6v12l7-6z"/></svg>
+            </button>
+            <button class="pl-btn" id="pl-next" title="下一首" aria-label="下一首">
+                <svg viewBox="0 0 24 24"><path d="M15 6h2v12h-2zM7 6l8 6-8 6z"/></svg>
+            </button>
+            <button class="pl-btn" id="pl-settings" title="音乐库" aria-label="音乐库">
+                
+                <svg viewBox="0 0 24 24" style="fill:none" stroke="currentColor" stroke-width="1.7"
+                     stroke-linejoin="round" stroke-linecap="round">
+                    <circle cx="12" cy="12" r="3.2"/>
+                    <path d="M12 3.4l1.5 1.9 2.4-.5.6 2.4 2.2 1.1-1 2.3 1 2.3-2.2 1.1-.6 2.4-2.4-.5L12 20.6l-1.5-1.9-2.4.5-.6-2.4-2.2-1.1 1-2.3-1-2.3 2.2-1.1.6-2.4 2.4.5z"/>
+                </svg>
+            </button>
+        </div>
+
+        
+        <div class="pl-subtitle is-empty" id="pl-subtitle"></div>
+
+    </div>
+
+    <input class="pl-native" type="file" id="pl-file" accept="audio/*" multiple>
+</div>
+
+<div class="pl-drop" id="pl-drop"><span>松开以加入播放列表</span></div>
+
+
+<div class="lib-mask" id="lib-mask" hidden>
+    <div class="lib-panel" role="dialog" aria-modal="true" aria-labelledby="lib-title">
+        
+        <div class="lib-view" id="lib-list-view">
+            <header class="lib-head">
+                <h2 id="lib-title">音乐库</h2>
+                <button class="lib-x" id="lib-close" aria-label="关闭">✕</button>
+            </header>
+
+            <div class="lib-actions">
+                <button class="lib-primary" id="lib-upload">＋ 上传音频</button>
+                
+                <div class="lib-seg" id="lib-seg" role="tablist">
+                    <button class="on" data-kind="song" role="tab">歌曲</button>
+                    <button data-kind="playlist" role="tab">歌单</button>
+                </div>
+                <div class="lib-url lib-url-multi">
+                    <textarea id="lib-url-input" rows="3" spellcheck="false"
+                        placeholder="输入音乐直链或网易云歌曲 ID（一行一条）"></textarea>
+                    <button class="lib-secondary" id="lib-url-add">添加</button>
+                </div>
+                <div class="lib-import-hint" id="lib-import-hint"></div>
+            </div>
+
+            <div class="lib-empty" id="lib-empty">
+                还没有歌。上传本地音频，或粘贴一个直链。
+            </div>
+            <ul class="lib-items" id="lib-items"></ul>
+
+            <footer class="lib-foot">
+                <span id="lib-count">0 首</span>
+                <span class="lib-hint">音频存在浏览器里（IndexedDB）</span>
+                <button class="lib-mini lib-verifybtn" id="lib-verifybtn"
+                        title="逐首检查音频是否拿得到，并更新列表里的标记"><span class="foot-btn-text">⟳ 校验</span></button>
+                <button class="lib-mini lib-logbtn" id="lib-logbtn" title="下载播放器日志（排查问题用）"><span class="foot-btn-text">⤓ 日志</span></button>
+            </footer>
+        </div>
+
+        
+        <div class="lib-view" id="lib-edit-view" hidden>
+            <header class="lib-head">
+                <button class="lib-x lib-back" id="lib-back" aria-label="返回">‹</button>
+                <h2>编辑歌曲</h2>
+                <button class="lib-x" id="lib-edit-close" aria-label="关闭">✕</button>
+            </header>
+
+            <label class="lib-field">
+                <span>歌名</span>
+                <input type="text" id="lib-f-title" placeholder="未命名">
+            </label>
+
+            <label class="lib-field">
+                <span>作者</span>
+                <input type="text" id="lib-f-artist" placeholder="未知">
+            </label>
+
+            <div class="lib-field lib-field-col">
+                <span>音频来源</span>
+                <div class="lib-src">
+                    <span class="lib-src-name" id="lib-f-srcname">—</span>
+                    <button class="lib-secondary" id="lib-f-replace">替换文件</button>
+                    <button class="lib-secondary" id="lib-f-tourl">改用直链</button>
+                </div>
+                
+                <div class="lib-src-url" id="lib-f-urlrow" hidden>
+                    <input type="url" id="lib-f-url" placeholder="粘贴音乐直链（https://…/song.mp3）" spellcheck="false">
+                    <button class="lib-secondary" id="lib-f-urlok">确定</button>
+                </div>
+            </div>
+
+            
+            <div class="lib-field lib-field-col">
+                <span>封面</span>
+                <div class="lib-cover-row">
+                    <div class="lib-cover-prev" id="lib-f-coverprev">无</div>
+                    <div class="lib-cover-btns">
+                        <button class="lib-secondary" id="lib-f-coverfile">选择图片</button>
+                        <button class="lib-secondary" id="lib-f-coverurl">用直链</button>
+                        <button class="lib-secondary" id="lib-f-coverclear">清除</button>
+                    </div>
+                </div>
+                <div class="lib-src-url" id="lib-f-coverrow" hidden>
+                    <input type="url" id="lib-f-coverinput" placeholder="粘贴图片直链（https://…/cover.jpg）" spellcheck="false">
+                    <button class="lib-secondary" id="lib-f-coverok">确定</button>
+                </div>
+                <div class="lib-cover-hint" id="lib-f-coverhint"></div>
+                
+                <div class="lib-fetch-row">
+                    <button class="lib-secondary" id="lib-f-fetch">从平台获取信息</button>
+                    <span class="lib-fetch-result" id="lib-f-fetchresult"></span>
+                </div>
+            </div>
+
+            <label class="lib-field lib-field-col">
+                <span>字幕 / 歌词<em>支持 LRC（[00:12.34] 文本）或纯文本（按行均分）</em></span>
+                <textarea id="lib-f-lrc" rows="5" placeholder="[00:00.00] 第一句&#10;[00:04.20] 第二句"></textarea>
+            </label>
+
+            <div class="lib-actions lib-actions-edit">
+                <button class="lib-secondary" id="lib-f-lrcfile">从 .lrc 文件导入</button>
+                <span class="lib-grow"></span>
+                <button class="lib-secondary" id="lib-f-cancel">取消</button>
+                <button class="lib-primary" id="lib-f-save">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<input class="pl-native" type="file" id="lib-file-input" accept="audio/*" multiple>
+<input class="pl-native" type="file" id="lib-lrc-input" accept=".lrc,.txt,text/plain">
+<input class="pl-native" type="file" id="lib-replace-input" accept="audio/*">
+<input class="pl-native" type="file" id="lib-cover-input" accept="image/*">

@@ -1,0 +1,1145 @@
+
+/* ===========================================================================
+   BigBallOfMud 音乐播放器 —— 独立验证页
+   ---------------------------------------------------------------------------
+   目的：先在干净环境里把交互与玻璃配方调好，之后再把 createPlayer() 原样搬进
+        bigballofmud-luogu-switch.user.js 注入洛谷。
+
+   玻璃配方直接取自主题的当前值，保证观感一致：
+     --bpl-alpha 14% / 深色 .28   底色
+     --bpl-blur  3px              模糊（小面积，成本可忽略）
+     --bpl-border .88 / .34       亮描边（Apple 高级感的主要来源）
+     --bpl-sheen  .34 / .10       缎面提亮
+     --bpl-rim    .80 / .32       上缘亮线
+     --bpl-radius 22px            圆角
+
+   性能守则（都是之前踩过的坑，这里从一开始就守住）：
+     · 播放器自身是**唯一**的玻璃承载体，内部所有小元件都不加 backdrop-filter
+     · 进度条用 transform: scaleX()，绝不用 width
+     · 展开/收起用 translate + scale，绝不用 width/height
+     · 动画只碰合成层属性（translate / scale / opacity）
+   =========================================================================== */
+
+#bom-player, .lib-mask {
+    color-scheme: light dark;
+
+    --bpl-alpha: 14%;
+    --bpl-panel-dark: rgba(18, 21, 27, .28);
+    --bpl-blur: 3px;
+    --bpl-sat: 105%;
+    --bpl-border: rgba(255, 255, 255, .88);
+    --bpl-sheen: rgba(255, 255, 255, .34);
+    --bpl-rim: rgba(255, 255, 255, .80);
+    --bpl-shade: rgba(15, 23, 42, .16);
+    --bpl-text: #1f2329;
+    --bpl-text-weak: #5a6472;
+    --bpl-radius: 22px;
+    --bpl-shadow-color: rgba(38, 50, 90, .10);
+    --sl-switch-duration: .16s;
+
+    /* 演示用的壁纸色块（真实注入时由洛谷的 --sl-bg-active 承担） */
+    --demo-bg: #eef1f7;
+}
+
+@media (prefers-color-scheme: dark) {
+    #bom-player, .lib-mask {
+        --bpl-border: rgba(255, 255, 255, .34);
+        --bpl-sheen: rgba(255, 255, 255, .10);
+        --bpl-rim: rgba(255, 255, 255, .32);
+        --bpl-shade: rgba(0, 0, 0, .30);
+        --bpl-text: #f7fafc;
+        --bpl-text-weak: #dbe2ea;
+        --bpl-shadow-color: rgba(0, 0, 0, .24);
+        --demo-bg: #14161a;
+    }
+}
+
+/* ★ 跟随脚本自己的配色（html[data-sl-theme]）：
+   库面板挂在 body 上、播放器在 #bom-player 里，之前的 @media 只看系统主题，
+   所以「配色：深色」切了它们不动。这里把两条路都补上。 */
+html[data-sl-theme="dark"] #bom-player,
+html[data-sl-theme="dark"] .lib-mask {
+        --bpl-border: rgba(255, 255, 255, .34);
+        --bpl-sheen: rgba(255, 255, 255, .10);
+        --bpl-rim: rgba(255, 255, 255, .32);
+        --bpl-shade: rgba(0, 0, 0, .30);
+        --bpl-text: #f7fafc;
+        --bpl-text-weak: #dbe2ea;
+        --bpl-shadow-color: rgba(0, 0, 0, .24);
+        --demo-bg: #14161a;
+}
+
+html[data-sl-theme="light"] #bom-player,
+html[data-sl-theme="light"] .lib-mask {
+    --bpl-border: rgba(255, 255, 255, .88);
+    --bpl-sheen: rgba(255, 255, 255, .34);
+    --bpl-rim: rgba(255, 255, 255, .80);
+    --bpl-shade: rgba(0, 0, 0, .06);
+    --bpl-text: #1c1e26;
+    --bpl-text-weak: #5b606b;
+    --bpl-shadow-color: rgba(0, 0, 0, .1);
+    --demo-bg: #eef1f7;
+}
+
+@media (prefers-color-scheme: dark) {
+    html[data-sl-theme="auto"] #bom-player,
+    html[data-sl-theme="auto"] .lib-mask {
+        --bpl-border: rgba(255, 255, 255, .34);
+        --bpl-sheen: rgba(255, 255, 255, .10);
+        --bpl-rim: rgba(255, 255, 255, .32);
+        --bpl-shade: rgba(0, 0, 0, .30);
+        --bpl-text: #f7fafc;
+        --bpl-text-weak: #dbe2ea;
+        --bpl-shadow-color: rgba(0, 0, 0, .24);
+        --demo-bg: #14161a;
+    }
+}
+
+/* ---------- 演示背景：模拟"花壁纸"，用来观察玻璃的通透度与折射 ---------- */
+
+
+
+
+/* ---------- 说明面板（仅演示页有，注入洛谷时删除） ---------- */
+.doc {
+    position: fixed;
+    left: 32px;
+    top: 32px;
+    max-width: 420px;
+    padding: 22px 24px;
+    border-radius: var(--bpl-radius);
+    background: color-mix(in srgb, var(--demo-bg) var(--bpl-alpha), transparent);
+    -webkit-backdrop-filter: blur(var(--bpl-blur)) saturate(var(--bpl-sat));
+    backdrop-filter: blur(var(--bpl-blur)) saturate(var(--bpl-sat));
+    border: 1px solid var(--bpl-border);
+    box-shadow:
+        inset 0 1px 0 var(--bpl-rim),
+        inset 0 -1px 0 var(--bpl-shade),
+        0 10px 30px -12px var(--bpl-shadow-color);
+}
+.doc h1 { margin: 0 0 10px; font-size: 16px; letter-spacing: .2px; }
+.doc p { margin: 6px 0; color: var(--bpl-text-weak); font-size: 13px; }
+.doc kbd {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--bpl-border);
+    background: var(--bpl-sheen);
+    font: inherit;
+    font-size: 12px;
+}
+
+/* ===========================================================================
+   播放器本体
+   ---------------------------------------------------------------------------
+   骨架：
+     #bom-player            —— 定位容器（fixed，可拖拽）。**不要**在这里加玻璃
+       .pl-capsule          —— 收起态：44px 圆胶囊（玻璃）
+         .pl-cover          —— 封面（圆形裁剪，封面外圈画进度环）
+         .pl-toggle         —— 播放/暂停（内部素面按钮）
+       .pl-panel            —— 展开态：340×64 横条（玻璃，默认隐藏）
+         .pl-panel-cover    —— 封面 44px
+         .pl-title / .pl-sub
+         .pl-line           —— 进度条（内部素面）
+         .pl-controls       —— ⏮ ⏸ ⏭ 🔊
+   =========================================================================== */
+
+#bom-player {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 99999;
+    /* 吸附时的过渡：只动 left/right/top/bottom 会触发 layout，
+       但只在"松手吸附"这一瞬间发生一次，可接受；平时拖拽不走这里。 */
+    transition: left .18s cubic-bezier(.4, 0, .2, 1),
+                right .18s cubic-bezier(.4, 0, .2, 1),
+                top .18s cubic-bezier(.4, 0, .2, 1),
+                bottom .18s cubic-bezier(.4, 0, .2, 1);
+    /* ★ 容器本身不画玻璃：玻璃只画在胶囊与面板上，避免多层 backdrop-filter 叠加 */
+}
+#bom-player.is-dragging { transition: none; }
+
+/* ---------- 收起态胶囊 ---------- */
+.pl-capsule {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    /* 拖动时不要选中里面的歌名/封面，选中高亮看起来像卡住了 */
+    user-select: none;
+    -webkit-user-select: none;
+    border: 1px solid var(--bpl-border);
+    background: color-mix(in srgb, var(--demo-bg) var(--bpl-alpha), transparent);
+    -webkit-backdrop-filter: blur(var(--bpl-blur)) saturate(var(--bpl-sat));
+    backdrop-filter: blur(var(--bpl-blur)) saturate(var(--bpl-sat));
+    box-shadow:
+        inset 0 1px 0 var(--bpl-rim),
+        inset 0 -1px 0 var(--bpl-shade),
+        0 8px 22px -10px var(--bpl-shadow-color);
+    /* 只用合成层属性做过渡 */
+    transition: scale var(--sl-switch-duration) ease, opacity var(--sl-switch-duration) ease;
+    opacity: .92;
+}
+.pl-capsule:hover { scale: 1.04; opacity: 1; }
+.pl-capsule:active { scale: .97; }
+.pl-capsule.is-idle { opacity: .55; }
+.pl-capsule.is-idle:hover { opacity: .92; }
+
+/* 隐藏状态的胶囊（展开时用 scale 收掉，不用 display 以免动画中断） */
+#bom-player.is-open .pl-capsule {
+    scale: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* 封面：★ 参照苹果那颗胶囊，是**圆角方形**（不是圆形）。
+   视频里 592px 宽时封面约 81px、圆角约 11px ≈ 13.5%。 */
+.pl-cover {
+    position: absolute;
+    inset: 5px;
+    border-radius: 26%;
+    overflow: hidden;
+    background: linear-gradient(140deg, #8ab4ff, #c7a0ff 50%, #ffb4c8);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .5);
+}
+.pl-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* 进度环：苹果那颗胶囊没有环，只有一条进度条。
+   这里保留一个极淡的外环，只在播放中显示（收起态的进度提示）。 */
+.pl-ring {
+    position: absolute;
+    inset: 0;
+    border-radius: 26%;
+    padding: 2px;
+    background: conic-gradient(
+        rgba(255, 255, 255, .92) calc(var(--pl-progress, 0) * 1turn),
+        transparent 0
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    opacity: 0;
+    transition: opacity var(--sl-switch-duration) ease;
+    pointer-events: none;
+}
+.pl-capsule.is-playing .pl-ring { opacity: 1; }
+
+/* 胶囊中央的播放/暂停图标（内部素面，不加 backdrop-filter） */
+.pl-glyph {
+    position: relative;
+    z-index: 2;
+    width: 20px;
+    height: 20px;
+    display: grid;
+    place-items: center;
+    color: #fff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .45);
+    pointer-events: none;
+}
+.pl-glyph svg { width: 100%; height: 100%; display: block; fill: currentColor; }
+/* 没在播时图标淡一点，让封面更显眼 */
+.pl-capsule:not(.is-playing) .pl-glyph { opacity: .9; }
+
+/* ---------- 展开态面板 ---------- */
+.pl-panel {
+    position: absolute;
+    width: 340px;
+    /* 同胶囊：拖动/长按时不要选中文字 */
+    user-select: none;
+    -webkit-user-select: none;
+    /* ★ 面板贴在容器的哪一侧，由 data-dock-* 决定（拖拽吸附后会变）。
+       默认：容器贴右下 ⇒ 面板向左上展开。 */
+    right: 0;
+    bottom: 0;
+    /* 窄屏保护：面板不能比视口还宽 */
+    max-width: calc(100vw - 40px);
+    border-radius: var(--bpl-radius);
+    /* 底部留 6px：音量条不能贴边（之前是 2px，看起来被裁掉了） */
+    padding: 10px 12px 6px;
+    border: 1px solid var(--bpl-border);
+    background: color-mix(in srgb, var(--demo-bg) var(--bpl-alpha), transparent);
+    -webkit-backdrop-filter: blur(var(--bpl-blur)) saturate(var(--bpl-sat));
+    backdrop-filter: blur(var(--bpl-blur)) saturate(var(--bpl-sat));
+    box-shadow:
+        inset 0 1px 0 var(--bpl-rim),
+        inset 0 -1px 0 var(--bpl-shade),
+        0 14px 36px -14px var(--bpl-shadow-color);
+    /* 收起：缩到右下角 + 淡出（只用合成层属性） */
+    transform-origin: 100% 100%;
+    opacity: 0;
+    scale: .86;
+    translate: 0 6px;
+    pointer-events: none;
+    transition:
+        opacity var(--sl-switch-duration) ease,
+        scale var(--sl-switch-duration) cubic-bezier(.4, 0, .2, 1),
+        translate var(--sl-switch-duration) cubic-bezier(.4, 0, .2, 1);
+}
+#bom-player.is-open .pl-panel {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+    pointer-events: auto;
+}
+
+/* ★ 吸附方向：容器贴在左边时，面板要向右展开（否则会跑到屏幕外）。
+   之前只写死 right:0，所以容器一贴左边，340px 的面板就从左侧飞出去了。 */
+#bom-player[data-dock-h="left"] .pl-panel {
+    right: auto;
+    left: 0;
+    transform-origin: 0 100%;
+}
+#bom-player[data-dock-h="right"] .pl-panel {
+    right: 0;
+    left: auto;
+    transform-origin: 100% 100%;
+}
+#bom-player[data-dock-v="top"] .pl-panel {
+    bottom: auto;
+    top: 0;
+    transform-origin: 100% 0;
+}
+#bom-player[data-dock-v="bottom"] .pl-panel {
+    bottom: 0;
+    top: auto;
+    transform-origin: 100% 100%;
+}
+#bom-player[data-dock-h="left"][data-dock-v="top"] .pl-panel { transform-origin: 0 0; }
+#bom-player[data-dock-h="left"][data-dock-v="bottom"] .pl-panel { transform-origin: 0 100%; }
+#bom-player[data-dock-h="right"][data-dock-v="top"] .pl-panel { transform-origin: 100% 0; }
+#bom-player[data-dock-h="right"][data-dock-v="bottom"] .pl-panel { transform-origin: 100% 100%; }
+
+/* 面板第一行：封面 + 文字 + 控制 */
+.pl-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+}
+
+.pl-panel-cover {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    overflow: hidden;
+    background: linear-gradient(140deg, #8ab4ff, #c7a0ff 50%, #ffb4c8);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .45);
+}
+.pl-panel-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.pl-meta { flex: 1 1 auto; min-width: 0; }
+.pl-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--bpl-text);
+}
+.pl-sub {
+    font-size: 11.5px;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--bpl-text-weak);
+    font-variant-numeric: tabular-nums;
+}
+
+/* 控制按钮：素面，只用半透明底 + 描边（绝不用 backdrop-filter） */
+.pl-btn {
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    padding: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--bpl-text);
+    cursor: pointer;
+    opacity: .78;
+    transition: opacity var(--sl-switch-duration) ease, background-color var(--sl-switch-duration) ease;
+}
+.pl-btn:hover { opacity: 1; background: var(--bpl-sheen); }
+.pl-btn:active { scale: .94; }
+.pl-btn svg { width: 15px; height: 15px; display: block; fill: currentColor; }
+.pl-btn.pl-main { width: 30px; height: 30px; opacity: .95; }
+.pl-btn.pl-main svg { width: 18px; height: 18px; }
+
+/* 进度条：轨道 + 已播部分。用 scaleX 驱动，不碰 layout */
+.pl-line {
+    margin-top: 4px;
+    height: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 10.5px;
+    color: var(--bpl-text-weak);
+    font-variant-numeric: tabular-nums;
+}
+.pl-track {
+    position: relative;
+    flex: 1 1 auto;
+    height: 3px;
+    border-radius: 2px;
+    background: color-mix(in srgb, currentColor 22%, transparent);
+    cursor: pointer;
+}
+/* 鼠标移上去把轨道加粗一点点（用 scaleY，还是合成层） */
+.pl-track:hover { scale: 1 1.6; transform-origin: center; }
+.pl-fill {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: currentColor;
+    transform-origin: 0 50%;
+    transform: scaleX(var(--pl-progress, 0));
+    will-change: transform;
+}
+.pl-thumb {
+    position: absolute;
+    top: 50%;
+    left: calc(var(--pl-progress, 0) * 100%);
+    width: 8px;
+    height: 8px;
+    margin: -4px 0 0 -4px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0;
+    transition: opacity var(--sl-switch-duration) ease;
+    pointer-events: none;
+}
+.pl-track:hover .pl-thumb { opacity: 1; }
+
+/* 音量条已移除：主流迷你播放器一般不给音量（用系统音量就够了），
+   少一行能让展开态更紧凑。audio.volume 仍默认 0.8。 */
+
+/* 歌名容器：切歌时做「交叉滑动」（苹果那颗胶囊的做法 ——
+   旧标题向左滑出并被容器裁掉，新标题从右侧滑入，两者短暂同时可见）。
+   超长标题仍然用跑马灯滚动。 */
+.pl-title {
+    white-space: nowrap;
+    overflow: hidden;
+    position: relative;
+}
+.pl-title > span {
+    display: inline-block;
+    white-space: nowrap;
+    transform: translateX(0);
+    /* 切歌滑动：只动 translateX，合成层，不碰 layout */
+    transition: transform .26s cubic-bezier(.32, .72, 0, 1), opacity .26s ease;
+}
+/* 旧标题向左滑出 */
+.pl-title.is-leaving > span {
+    transform: translateX(-100%);
+    opacity: 0;
+    animation: none;        /* ★ 必须压掉跑马灯动画，否则 translateX 被 animation 覆盖 */
+}
+/* 新标题从右侧滑入（先瞬移到右侧、再回到 0） */
+.pl-title.is-entering > span {
+    transform: translateX(100%);
+    opacity: 0;
+    transition: none;
+    animation: none;
+}
+
+.pl-title.is-scroll > span {
+    /* --pl-shift 由 JS 算好（负数，单位 px）；--pl-dur 按距离算，保证速度一致 */
+    animation: pl-marquee var(--pl-dur, 6s) linear infinite;
+    padding-right: 24px;   /* 末尾留白，滚完不会紧接着开头 */
+}
+@keyframes pl-marquee {
+    0%, 10%   { transform: translateX(0); }
+    55%, 65%  { transform: translateX(var(--pl-shift, 0px)); }
+    100%      { transform: translateX(0); }
+}
+/* 鼠标停在面板上时暂停滚动，方便看清 */
+.pl-panel:hover .pl-title.is-scroll > span { animation-play-state: paused; }
+
+/* 播放中的波形指示 —— ★ 真实频谱，不是假动画。
+   做法：Web Audio 的 AnalyserNode 读音频频谱，取低/中/高三个频段，
+   每段映射成一根柱子的 scaleY。**不用 canvas**，只改三根柱子的 transform
+   （合成层，零 layout），30fps 更新就够。
+   拿不到频谱时（例如跨域音频、或浏览器不给）自动退回 CSS 假动画。 */
+.pl-wave {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 14px;
+    margin-left: 2px;
+    opacity: 0;
+    transition: opacity var(--sl-switch-duration) ease;
+}
+.pl-wave i {
+    display: block;
+    width: 2px;
+    height: 100%;
+    border-radius: 1px;
+    background: currentColor;
+    transform-origin: 50% 100%;
+    transform: scaleY(.16);
+    /* 由 JS 直接写 transform（真实频谱）时不要过渡，否则会糊成一片 */
+    transition: none;
+}
+#bom-player.is-playing .pl-wave { opacity: 1; }
+/* 只有退回假动画时才启用 keyframes */
+#bom-player.is-playing .pl-wave.is-fallback i:nth-child(1) { animation: pl-wave .82s ease-in-out infinite; }
+#bom-player.is-playing .pl-wave.is-fallback i:nth-child(2) { animation: pl-wave .64s ease-in-out -.2s infinite; }
+#bom-player.is-playing .pl-wave.is-fallback i:nth-child(3) { animation: pl-wave .92s ease-in-out -.45s infinite; }
+@keyframes pl-wave {
+    0%, 100% { transform: scaleY(.32); }
+    50%      { transform: scaleY(1); }
+}
+
+/* ---------- 控制行：照 iOS 的做法 ----------
+   · 独立一行，不在歌名那一行挤着
+   · 横向均匀分布（space-between），播放键在正中间且明显更大
+   · 全部纯图标 + 半透明白，没有底色；hover 才出现极淡的底
+   · 按压动画：按下 scale .86 + 变淡（100ms 快），松开用带过冲的缓动回弹（320ms） */
+.pl-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    /* 紧凑一点：原来上边 6px，和进度行之间空得发虚 */
+    padding: 0;
+    gap: 0;
+}
+
+.pl-controls .pl-btn {
+    width: 34px;
+    height: 32px;
+    border-radius: 11px;
+    opacity: .82;
+    /* ★ 去掉浏览器默认的焦点环（截图里第一个键那圈黑框就是它），
+       只用自定义的 focus-visible 提示 */
+    outline: none;
+    /* ★ 按键动画：scale 用带过冲的 spring 曲线，透明度用线性短时长 */
+    transition:
+        scale .32s cubic-bezier(.34, 1.56, .64, 1),
+        opacity .18s ease,
+        background-color .18s ease;
+}
+.pl-controls .pl-btn:focus-visible {
+    outline: 2px solid var(--bpl-border);
+    outline-offset: 1px;
+}
+.pl-controls .pl-btn svg { width: 24px; height: 24px; }
+.pl-controls .pl-btn:hover { opacity: 1; background: var(--bpl-sheen); }
+
+/* 播放模式键：显示的是字符图标（↕ ⇄ ↻ 𝟙），比 SVG 更适合表示状态 */
+.pl-controls .pl-btn.pl-mode {
+    font-size: 17px;
+    line-height: 1;
+    font-weight: 600;
+    color: var(--bpl-text-weak);
+    /* 7 个按钮并排，宽度收一点，别把播放键挤窄 */
+    width: 30px;
+    height: 34px;
+}
+.pl-controls .pl-btn.pl-mode:hover { color: var(--bpl-text); }
+.pl-controls .pl-btn:active {
+    scale: .86;
+    opacity: .62;
+    /* 按下要快，回弹才慢 —— 这是 iOS 按钮的手感 */
+    transition: scale .1s ease-out, opacity .1s ease-out;
+}
+/* 播放键：iOS 里它比其它键大一圈，而且不额外加背景 */
+.pl-controls .pl-btn.pl-main {
+    /* 主键原来是 52–58，会把整行撑高、小按钮上下各空出 10px，看着就是「一块空」。
+       收到 44 之后控制行总高就是 44，小按钮只留 6px 余量。 */
+    width: 44px;
+    height: 44px;
+    border-radius: 15px;
+    opacity: .95;
+}
+.pl-controls .pl-btn.pl-main svg { width: 26px; height: 26px; }
+.pl-controls .pl-btn.pl-main:active { scale: .9; }
+
+/* 歌单文件夹行 */
+.lib-pl {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 8px;
+    border-radius: 12px;
+    cursor: pointer;
+    background: color-mix(in srgb, currentColor 6%, transparent);
+    transition: background-color .16s ease;
+}
+.lib-pl:hover { background: var(--bpl-sheen); }
+.lib-pl.is-active { background: color-mix(in srgb, currentColor 14%, transparent); }
+.lib-pl-caret {
+    flex: 0 0 20px;
+    width: 20px;
+    height: 20px;
+    font-size: 11px;
+    opacity: .7;
+}
+.lib-pl-cover { background: color-mix(in srgb, currentColor 10%, transparent); font-size: 15px; }
+/* 属于歌单的歌缩进一格，视觉上归到文件夹下 */
+.lib-item.is-in-pl { margin-left: 26px; }
+.lib-item.is-in-pl::before { content: ''; }
+
+/* 歌曲 / 歌单 分段选择 */
+.lib-seg {
+    display: inline-flex;
+    align-self: flex-start;
+    border: 1px solid var(--bpl-border);
+    border-radius: 10px;
+    overflow: hidden;
+    padding: 2px;
+    gap: 2px;
+    background: color-mix(in srgb, var(--demo-bg) 50%, transparent);
+}
+.lib-seg button {
+    border: 0;
+    background: transparent;
+    color: var(--bpl-text-weak);
+    font: inherit;
+    font-size: 12.5px;
+    padding: 5px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    outline: none;
+    transition: background-color .16s ease, color .16s ease;
+}
+.lib-seg button:hover { color: var(--bpl-text); }
+.lib-seg button.on {
+    background: var(--bpl-sheen);
+    color: var(--bpl-text);
+    font-weight: 600;
+}
+.lib-seg button:focus-visible { outline: 2px solid var(--bpl-border); outline-offset: -2px; }
+
+/* 拖拽时禁止选中 */
+#bom-player.is-dragging { user-select: none; cursor: grabbing; }
+
+/* 文件选择与拖放提示 */
+.pl-drop {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    /* ★ 这里是第二层玻璃，而且是**全屏**的 —— 面积巨大，blur 成本极高。
+       所以只做半透明压暗，不做模糊（拖放提示出现的那一瞬间不值得一次全屏重绘）。 */
+    background: color-mix(in srgb, var(--demo-bg) 62%, transparent);
+    color: var(--bpl-text);
+    font-size: 15px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--sl-switch-duration) ease;
+    z-index: 100000;
+}
+.pl-drop.is-on { opacity: 1; }
+.pl-drop span {
+    padding: 18px 26px;
+    border-radius: var(--bpl-radius);
+    border: 1px dashed var(--bpl-border);
+    background: var(--bpl-sheen);
+}
+
+/* 隐藏的原生控件 */
+.pl-native { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+/* ===========================================================================
+   字幕行
+   =========================================================================== */
+.pl-subtitle {
+    margin: 2px 2px 0;
+    padding: 4px 6px;
+    border-radius: 8px;
+    font-size: 11.5px;
+    line-height: 1.35;
+    text-align: center;
+    color: var(--bpl-text);
+    background: color-mix(in srgb, currentColor 8%, transparent);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    /* 常驻占位：不管有没有歌词，这一行的高度都不变，
+       否则切到没歌词的歌面板会突然矮一截（观感上像窗口跳了一下） */
+    min-height: calc(1.35em + 8px);
+    /* 换行时淡入（只动 opacity，合成层） */
+    transition: opacity .2s ease, visibility .2s ease;
+}
+/* 没有歌词时只藏内容，位置留着 */
+.pl-subtitle.is-empty { visibility: hidden; }
+.pl-subtitle[hidden] { display: none; }
+
+/* ===========================================================================
+   音乐库弹窗
+   ---------------------------------------------------------------------------
+   ★ 故意不用 backdrop-filter：这是大面积弹窗，而且底下已经有一层播放器玻璃，
+     叠起来既贵又糊。改用「半透明底 + 亮描边 + 大阴影」，观感够。
+   =========================================================================== */
+.lib-mask {
+    position: fixed;
+    inset: 0;
+    z-index: 100001;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: rgba(8, 10, 14, .46);
+    opacity: 0;
+    transition: opacity .2s ease;
+}
+.lib-mask.is-on { opacity: 1; }
+.lib-mask[hidden] { display: none; }
+
+.lib-panel {
+    width: min(460px, 100%);
+    max-height: min(560px, calc(100vh - 64px));
+    display: flex;
+    flex-direction: column;
+    border-radius: 20px;
+    border: 1px solid var(--bpl-border);
+    background: color-mix(in srgb, var(--demo-bg) 88%, transparent);
+    box-shadow:
+        inset 0 1px 0 var(--bpl-rim),
+        0 26px 70px -24px rgba(0, 0, 0, .55);
+    color: var(--bpl-text);
+    overflow: hidden;
+    /* 出现动画：只动 opacity + scale（合成层） */
+    opacity: 0;
+    scale: .96;
+    transition: opacity .2s ease, scale .2s cubic-bezier(.34, 1.4, .64, 1);
+}
+.lib-mask.is-on .lib-panel { opacity: 1; scale: 1; }
+
+.lib-view { display: flex; flex-direction: column; min-height: 0; }
+.lib-view[hidden] { display: none; }
+
+/* 编辑页内容多（歌名/作者/音频/封面/字幕/按钮），一长就会被 .lib-panel 的
+   max-height 截断。这里让它自己滚，并把标题栏粘在顶部。
+   列表态不加这条 —— 它内部已经有 .lib-items 在滚，再套一层就成了嵌套滚动。 */
+#lib-edit-view {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+#lib-edit-view::-webkit-scrollbar { width: 8px; }
+#lib-edit-view::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, currentColor 24%, transparent);
+    border-radius: 4px;
+}
+#lib-edit-view::-webkit-scrollbar-track { background: transparent; }
+#lib-edit-view .lib-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    /* 粘住的头部必须有底色，否则滚动时下面的内容会透上来 */
+    background: color-mix(in srgb, var(--demo-bg) 94%, transparent);
+}
+
+.lib-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 14px 8px;
+}
+.lib-head h2 {
+    margin: 0;
+    flex: 1 1 auto;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: .2px;
+}
+.lib-x {
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--bpl-text-weak);
+    font-size: 14px;
+    cursor: pointer;
+    transition: background-color .16s ease, color .16s ease, scale .2s cubic-bezier(.34, 1.56, .64, 1);
+}
+.lib-x:hover { background: var(--bpl-sheen); color: var(--bpl-text); }
+.lib-x:active { scale: .9; }
+.lib-back { font-size: 20px; line-height: 1; }
+
+/* 上传 / 直链 */
+.lib-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 6px 14px 10px;
+}
+.lib-actions-edit {
+    flex-direction: row;
+    align-items: center;
+    padding: 4px 14px 14px;
+    gap: 8px;
+}
+.lib-grow { flex: 1 1 auto; }
+
+.lib-primary, .lib-secondary {
+    border: 1px solid var(--bpl-border);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    /* 去掉浏览器默认的焦点黑框（截图里"添加"按钮外面那圈） */
+    outline: none;
+    transition: background-color .16s ease, scale .18s cubic-bezier(.34, 1.56, .64, 1);
+}
+.lib-primary:focus-visible, .lib-secondary:focus-visible {
+    outline: 2px solid var(--bpl-border);
+    outline-offset: 1px;
+}
+.lib-primary {
+    background: var(--bpl-sheen);
+    color: var(--bpl-text);
+    font-weight: 600;
+}
+.lib-primary:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
+.lib-primary:active, .lib-secondary:active { scale: .97; }
+.lib-secondary {
+    background: transparent;
+    color: var(--bpl-text-weak);
+}
+.lib-secondary:hover { background: var(--bpl-sheen); color: var(--bpl-text); }
+
+.lib-url { display: flex; gap: 8px; }
+.lib-url-multi { align-items: flex-start; }
+.lib-url-multi textarea {
+    flex: 1 1 auto;
+    min-width: 0;
+    resize: vertical;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--bpl-border);
+    background: color-mix(in srgb, var(--demo-bg) 60%, transparent);
+    color: var(--bpl-text);
+    font: inherit;
+    font-size: 12.5px;
+    line-height: 1.5;
+    outline: none;
+}
+.lib-url-multi textarea:focus { border-color: color-mix(in srgb, var(--bpl-text) 45%, transparent); }
+.lib-import-hint {
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: var(--bpl-text-weak);
+    min-height: 0;
+}
+.lib-import-hint:empty { display: none; }
+.lib-import-hint b { color: var(--bpl-text); }
+.lib-url input {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--bpl-border);
+    background: color-mix(in srgb, var(--demo-bg) 60%, transparent);
+    color: var(--bpl-text);
+    font: inherit;
+    font-size: 12.5px;
+    outline: none;
+}
+.lib-url input:focus { border-color: color-mix(in srgb, var(--bpl-text) 45%, transparent); }
+
+/* 列表 */
+.lib-items {
+    list-style: none;
+    margin: 0;
+    padding: 0 8px 8px;
+    overflow-y: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+.lib-items::-webkit-scrollbar { width: 8px; }
+.lib-items::-webkit-scrollbar-thumb { background: color-mix(in srgb, currentColor 24%, transparent); border-radius: 4px; }
+
+.lib-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 8px;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: background-color .16s ease;
+    position: relative;
+}
+.lib-item:hover { background: var(--bpl-sheen); }
+.lib-item.is-current { background: color-mix(in srgb, currentColor 12%, transparent); }
+
+/* ===== 播不了的歌：斜纹遮罩 + 中央胶囊 =====
+   遮罩只盖「封面 + 文字」这一段，右边留出修改 / 删除按钮的位置
+   （两个 26px 按钮 + 2px 间距 + 行右边距 8px = 62px），按钮照常可点。 */
+.lib-item.is-blocked .lib-blind {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    right: 62px;
+    border-radius: inherit;
+    pointer-events: none;
+    background: repeating-linear-gradient(45deg,
+        rgba(255, 70, 70, .10) 0 6px,
+        rgba(255, 70, 70, 0) 6px 12px);
+}
+.lib-item.is-blocked .lib-blind-label {
+    position: absolute;
+    /* 靠右贴住遮罩边缘：歌名在左边，胶囊放右边就不会压住文字 */
+    right: 10px;
+    left: auto;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 10.5px;
+    line-height: 1.5;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: rgba(28, 12, 12, .78);
+    border: 1px solid rgba(255, 96, 96, .55);
+    color: #ffc9c5;
+    white-space: nowrap;
+    box-shadow: 0 4px 14px -6px rgba(255, 60, 60, .5);
+}
+/* 压暗封面与文字，让遮罩和胶囊更清楚；右侧按钮不受影响 */
+.lib-item.is-blocked .lib-item-cover,
+.lib-item.is-blocked .lib-item-meta { opacity: .5; }
+
+.lib-item-cover {
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    font-size: 13px;
+    background: linear-gradient(140deg, #8ab4ff, #c7a0ff 50%, #ffb4c8);
+    color: rgba(255, 255, 255, .92);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .45);
+}
+.lib-item-meta { flex: 1 1 auto; min-width: 0; }
+.lib-item-title {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.lib-item-sub {
+    font-size: 11.5px;
+    color: var(--bpl-text-weak);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+    /* 徽标 + 文字混排：垂直居中对齐，别让图标把行高顶开 */
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+/* 来源徽标：用各平台的官方 favicon，小尺寸圆角显示 */
+.lib-src-ico {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    object-fit: contain;
+    flex: none;
+    margin-right: 5px;
+    opacity: .92;
+}
+/* 文字部分要能省略号截断，所以单独占一段 */
+.lib-item-sub-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+.lib-item-tag {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 5px;
+    border: 1px solid var(--bpl-border);
+    color: var(--bpl-text-weak);
+    margin-left: 6px;
+}
+.lib-item-btns { display: flex; gap: 2px; flex: 0 0 auto; }
+.lib-mini {
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--bpl-text-weak);
+    font-size: 13px;
+    cursor: pointer;
+    transition: background-color .16s ease, color .16s ease, scale .2s cubic-bezier(.34, 1.56, .64, 1);
+}
+.lib-mini:hover { background: var(--bpl-sheen); color: var(--bpl-text); }
+.lib-mini:active { scale: .88; }
+
+.lib-empty {
+    padding: 22px 18px;
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--bpl-text-weak);
+}
+.lib-empty[hidden] { display: none; }
+
+.lib-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 14px 12px;
+    font-size: 11px;
+    color: var(--bpl-text-weak);
+    border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+
+/* 底栏放两个按钮后空间紧张：提示语让位，按钮不许换行 */
+.lib-foot .lib-hint {
+    display: none;
+}
+.lib-foot .lib-mini {
+    flex: none;
+}
+.foot-btn-text {
+    white-space: nowrap;
+}
+.lib-hint { opacity: .8; }
+
+/* 编辑表单 */
+.lib-field {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 14px;
+    font-size: 12.5px;
+}
+.lib-field > span {
+    flex: 0 0 56px;
+    color: var(--bpl-text-weak);
+}
+.lib-field input[type="text"] {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--bpl-border);
+    background: color-mix(in srgb, var(--demo-bg) 60%, transparent);
+    color: var(--bpl-text);
+    font: inherit;
+    font-size: 13px;
+    outline: none;
+}
+.lib-field input[type="text"]:focus { border-color: color-mix(in srgb, var(--bpl-text) 45%, transparent); }
+.lib-field-col { flex-direction: column; align-items: stretch; gap: 6px; }
+.lib-field-col > span { flex: none; }
+.lib-field-col em {
+    font-style: normal;
+    opacity: .7;
+    margin-left: 6px;
+    font-size: 11px;
+}
+.lib-field textarea {
+    width: 100%;
+    resize: vertical;
+    padding: 9px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--bpl-border);
+    background: color-mix(in srgb, var(--demo-bg) 60%, transparent);
+    color: var(--bpl-text);
+    font: inherit;
+    font-size: 12.5px;
+    line-height: 1.5;
+    outline: none;
+}
+.lib-field textarea:focus { border-color: color-mix(in srgb, var(--bpl-text) 45%, transparent); }
+.lib-src {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.lib-src-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--bpl-text-weak);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+/* 封面编辑 */
+.lib-cover-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.lib-cover-prev {
+    flex: 0 0 46px;
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    color: var(--bpl-text-weak);
+    border: 1px solid var(--bpl-border);
+    background: color-mix(in srgb, var(--demo-bg) 60%, transparent);
+    background-size: cover;
+    background-position: center;
+    overflow: hidden;
+}
+.lib-cover-prev.has-img { color: transparent; }
+.lib-cover-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.lib-cover-hint {
+    font-size: 11px;
+    color: var(--bpl-text-weak);
+    opacity: .8;
+    min-height: 14px;
+}
+.lib-cover-hint:empty { display: none; }
+/* 从平台获取信息 */
+.lib-fetch-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.lib-fetch-result {
+    font-size: 11.5px;
+    color: var(--bpl-text-weak);
+    line-height: 1.4;
+    min-width: 0;
+}
+.lib-fetch-result:empty { display: none; }
+.lib-src-url {
+    display: flex;
+    gap: 6px;
+    margin-top: 6px;
+}
+.lib-src-url[hidden] { display: none; }
+.lib-src-url input {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 7px 9px;
+    border-radius: 9px;
+    border: 1px solid var(--bpl-border);
+    background: color-mix(in srgb, var(--demo-bg) 60%, transparent);
+    color: var(--bpl-text);
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+}
+.lib-src-url input:focus { border-color: color-mix(in srgb, var(--bpl-text) 45%, transparent); }
