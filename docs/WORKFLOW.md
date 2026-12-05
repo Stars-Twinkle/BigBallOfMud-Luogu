@@ -204,3 +204,16 @@ src/host.template.user.js┘
 
 播放器靠 `new Function(PLAYER_JS)` 执行，语法错误**不会**在加载时报，
 而是在挂载时静默失败。所以每次改完先跑 `npm run verify`（它会 `node --check`）。
+
+**发布后不确定用户能不能更新**
+
+```bash
+npm run check:update                     # 线上版本 vs 交付件 → 应输出「已是最新」
+npm run check:update -- --as 20261027.149   # 假装旧版 → 应输出「有新版本」
+```
+
+它会按脚本自己的规则逐个试 `UPDATE_URLS`（第一个是 GitHub Pages，也就是 `@updateURL`），
+用**从模板里抽出来的** `cmpVersion` 比对，并顺带检查 `@updateURL` / `@downloadURL` /
+`@connect` 有没有和这个通道对上。要联网，所以不在 `npm test` 里。
+
+> Pages 的部署有几秒到一分钟的延迟：刚 push 完立刻查，可能还拿到上一版。

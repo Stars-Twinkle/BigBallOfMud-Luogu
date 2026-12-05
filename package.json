@@ -16,6 +16,7 @@
     "check": "node tools/bundle.mjs --check",
     "verify": "node tools/verify.mjs",
     "test:modes": "node tools/test-modes.mjs",
+    "check:update": "node tools/check-update.mjs",
     "bump": "node tools/bump-version.mjs",
     "test": "node tools/verify.mjs && node tools/test-modes.mjs"
   }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name       BigBallOfMud Luogu
 // @namespace    bigballofmud-luogu
-// @version      20261027.151
+// @version      20261027.152
 // @updateURL    https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 // @downloadURL  https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 //               ↑ GitHub Pages（项目 Pages，/BigBallOfMud-Luogu/ 子路径，与个人主页不冲突）：
@@ -665,11 +665,14 @@
     }
 
 
-    /* 检查更新：从 GitHub 拉最新脚本，比对 @version。
-       只做「发现新版本 + 给个链接」，不自动安装。 */
-    /* raw.githubusercontent.com 在国内经常不通，优先走 jsDelivr 的 GitHub 镜像。 */
-    /* 实测（本机）：testingcf 1.7s / kkgithub 0.7s / gcore 2.4s / fastly 5.8s，
-       cdn.jsdelivr 与 raw.githubusercontent 都会超时。按速度排。 */
+    /* 检查更新：拉线上脚本，比对 @version。只做「发现新版本 + 给个链接」，不自动安装。 */
+    /* ★ 首选 GitHub Pages（就是 @updateURL 那个地址）：它是我们自己的发布产物，
+         与仓库里的交付件逐字节一致，没有 CDN 缓存滞后。
+         后面三个是回落 —— Pages 偶尔抽风时不至于直接报「检查失败」。
+       实测（2026-12-05，本机）：Pages 0.45~0.76s；testingcf 6.5s；
+         gcore 16s；raw.githubusercontent 与 cdn.jsdelivr 20s 超时。
+         国内网络下 Pages 反而最快，因为它没有走 jsDelivr 那层边缘节点。
+       （历史：更早的版本把 jsDelivr 放第一位，那时 Pages 还没配好。） */
     var UPDATE_URLS = [
         'https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js',
         'https://testingcf.jsdelivr.net/gh/Stars-Twinkle/BigBallOfMud-Luogu@main/bigballofmud-luogu-switch.user.js',
