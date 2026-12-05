@@ -39,7 +39,7 @@ review 无法进行。
 ```bash
 npm run unbundle        # 生成 src/，已存在的文件会跳过
 npm run check           # 断言：src/ → 交付件，逐字节一致
-npm run verify          # 全套体检
+npm test                # 全套体检 + 配色三态行为测试
 ```
 
 想用交付件的当前内容覆盖本地 `src/`（丢弃自己的改动）时：
@@ -119,9 +119,9 @@ window.__bomGM                 // 播放器拿到的 GM 能力桥
 ## 5. 发布
 
 ```bash
-npm run verify            # 必须全绿（红线项见下）
+npm test                  # 必须全绿（红线项见下）
 npm run build:inplace     # src/ → 交付件（覆盖仓库根那个文件）
-npm run bump              # @version 序号 +1
+npm run bump              # @version 序号 +1（会同时改模板，否则 check 会报不一致）
 git commit -am "…" && git push
 ```
 

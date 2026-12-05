@@ -45,7 +45,7 @@
 | 1–74 | 元数据与总说明 | `==UserScript==` 头、`@grant` / `@connect`、设计取舍 |
 | 75–142 | GM 能力桥接 | 把 `GM_xmlhttpRequest` 等挂到 `unsafeWindow.__bomGM`，供 `new Function` 执行的播放器使用 |
 | 143–168 | `CONFIG` | 行为开关：配色按钮、守卫、防抖、调试 |
-| 169–207 | 基础件 | `MODE_KEY`、`lsGet` / `lsSet`、四态 `MODES`、`isMain` / `isSchool` |
+| 169–207 | 基础件 | `MODE_KEY`、`lsGet` / `lsSet`、三态 `MODES`、`isMain` / `isSchool` |
 | 209–306 | 一、配色模式 | `getMode` / `applyMode` / `isDarkNow` / `switchDurationMs` |
 | 307–460 | 二、顶栏切换按钮 | 主站挂"私信/通知"右侧，网校挂侧栏"学习"下方 |
 | 461–1005 | 二·六、插件设置面板 | 液态上下文菜单：配色、自动续播、AI Key/模型、网易云、检查更新、曲库、关于 |
@@ -105,6 +105,15 @@ document-start（早于 Stylus，所以首屏不闪）
    全靠原生 `light-dark()` + `color-scheme` 驱动，不用类名切换。
    浅色分支"就地消费"洛谷主题变量（`--theme-card-background` 等），
    深色分支用自带的一组 `--lg-*-dark`。
+
+   > **配色只有一个来源：插件自己的三态（auto / dark / light）。**
+   > 洛谷那边不管当前是浅色、还是开着深色测试版，都**不再参与决定**：
+   > `applyMode()` 把 `color-scheme` 写进 `<html>` 的内联样式
+   > （auto 时写 `light dark`，交给 `@media (prefers-color-scheme)` 去选），
+   > 内联优先级高于洛谷自己的样式表，它写什么都盖不掉。
+   > 说人话就是：先把页面钉成一个确定的底子，再把玻璃叠上去。
+   > 以前还有第四态 `native`「跟随洛谷」，反过来把决定权交给洛谷 —— 已移除
+   > （旧的 `sl-theme-mode=native` 会回落成 `auto`）。
 3. **玻璃配方**
    亮描边（`--lg-border`）+ 镜面光斑（`--lg-spec`）+ 上缘高光（`--lg-rim`）+
    背光暗缘（`--lg-shade`）+ 小半径模糊（2–6px）+ 低饱和（`--lg-sat: 105%`）。
@@ -125,7 +134,7 @@ document-start（早于 Stylus，所以首屏不闪）
 
 | 键 | 位置 | 内容 |
 |---|---|---|
-| `sl-theme-mode` | localStorage | `native` / `auto` / `dark` / `light` |
+| `sl-theme-mode` | localStorage | `auto` / `dark` / `light`（旧值 `native` 会被当成 `auto`） |
 | `sl-autoresume` | localStorage | 播放器跨页续播开关 |
 | `sl-theme-bg-image` | **GM 存储**（`GM_getValue`/`GM_setValue`） | 主题背景图缓存，跨域共享 |
 | `sl-ai-key` / `sl-ai-model` | localStorage | DeepSeek Key 与模型（Key 不进脚本） |
@@ -168,6 +177,8 @@ npm run unbundle      # 交付件 → src/（幂等，已存在则跳过）
 npm run build         # src/ → dist/（不碰交付件）
 npm run check         # 断言 src/ 能逐字节重建出交付件
 npm run verify        # 全套体检：元数据 / 样式铁律 / 令牌层 / 播放器 / 语法 / 文档漂移
+npm run test:modes    # 配色三态的行为测试（最小 DOM 桩，从模板里抽真代码跑）
+npm test              # = verify + test:modes
 npm run bump          # @version 序号 +1
 npm run build:inplace # 交付件 ← src/（发布前）
 ```

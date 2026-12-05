@@ -15,7 +15,8 @@
     "build:inplace": "node tools/bundle.mjs --in-place",
     "check": "node tools/bundle.mjs --check",
     "verify": "node tools/verify.mjs",
+    "test:modes": "node tools/test-modes.mjs",
     "bump": "node tools/bump-version.mjs",
-    "test": "node tools/verify.mjs"
+    "test": "node tools/verify.mjs && node tools/test-modes.mjs"
   }
 }

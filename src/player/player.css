@@ -81,19 +81,12 @@ html[data-sl-theme="light"] .lib-mask {
     --demo-bg: #eef1f7;
 }
 
-@media (prefers-color-scheme: dark) {
-    html[data-sl-theme="auto"] #bom-player,
-    html[data-sl-theme="auto"] .lib-mask {
-        --bpl-border: rgba(255, 255, 255, .34);
-        --bpl-sheen: rgba(255, 255, 255, .10);
-        --bpl-rim: rgba(255, 255, 255, .32);
-        --bpl-shade: rgba(0, 0, 0, .30);
-        --bpl-text: #f7fafc;
-        --bpl-text-weak: #dbe2ea;
-        --bpl-shadow-color: rgba(0, 0, 0, .24);
-        --demo-bg: #14161a;
-    }
-}
+/* ★ 曾经这里还有一段 `@media (prefers-color-scheme: dark) { html[data-sl-theme="auto"] … }`，
+   用来在「跟随系统」+ 系统深色时把播放器切暗。它从来没生效过 —— 因为 applyMode()
+   在 auto 模式下是**移除** data-sl-theme（上面 main.css 的 `html[data-sl-theme]` 系列
+   依赖"只有显式选浅/深才有这个属性"），所以选择器永远匹配不到。
+   而系统深色本身已由文件开头那条 `@media (prefers-color-scheme: dark) { #bom-player … }` 负责，
+   显式选浅色时又会被 `html[data-sl-theme="light"]` 覆盖回去。所以这段是纯冗余，已删除。 */
 
 /* ---------- 演示背景：模拟"花壁纸"，用来观察玻璃的通透度与折射 ---------- */
 

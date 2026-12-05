@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name       BigBallOfMud Luogu
 // @namespace    bigballofmud-luogu
-// @version      20261027.150
+// @version      20261027.151
 // @updateURL    https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 // @downloadURL  https://stars-twinkle.github.io/BigBallOfMud-Luogu/bigballofmud-luogu-switch.user.js
 //               ↑ GitHub Pages（项目 Pages，/BigBallOfMud-Luogu/ 子路径，与个人主页不冲突）：
@@ -178,15 +178,14 @@
     function lsSet(key, val) {
         try { localStorage.setItem(key, val); } catch (e) { /* 忽略 */ }
     }
-    /* native = 完全跟随洛谷自己的深色模式（脚本不碰任何颜色，只保留玻璃外观）。
-       其余三种模式都会把洛谷**锁在亮色**（html[data-sl-lock="light"]），
-       否则洛谷的原生深色会和脚本的深色叠在一起打架。 */
-    var MODES = ['native', 'auto', 'dark', 'light'];
-    var LABELS = { native: '配色：跟随洛谷', auto: '配色：跟随系统', dark: '配色：深色', light: '配色：浅色' };
+    /* 三态配色：auto（跟随系统）/ dark / light。
+       ★ 曾经还有第四态 native「跟随洛谷」—— 完全把颜色交回洛谷、脚本只保留玻璃。
+         它已移除：洛谷那边的深色还在测试版，行为不稳定，而插件要同时在两套调色板上
+         保证可读，代价是每个组件都要写两份兼容。现在的约定是**洛谷一律按浅色对待**
+         （由 applyMode 用内联 color-scheme 钉住），插件样式再叠上去。 */
+    var MODES = ['auto', 'dark', 'light'];
+    var LABELS = { auto: '配色：跟随系统', dark: '配色：深色', light: '配色：浅色' };
     var ICONS = {
-        native: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">' +
-                '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/>' +
-                '<circle cx="12" cy="12" r="3.6" fill="currentColor"/></svg>',
         auto: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">' +
               '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/>' +
               '<path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor"/></svg>',
@@ -222,54 +221,22 @@
         //   现在每次调用都补取一次，取到就落属性。
         if (!root) root = document.documentElement;
         if (!root) return;
-        if (mode === 'native') {
-            /* 交回洛谷：不写 data-sl-theme、不留锁，组件的颜色由洛谷自己管。
-               但**玻璃**（light-dark() 那套）必须知道当前明暗，否则会出现
-               「洛谷浅色、玻璃还是深色」。所以这里探测洛谷的实际状态：
-                 ① 洛谷若自己写了 color-scheme（单值），沿用；
-                 ② 否则看 window._feInjection 里的用户设置；
-                 ③ 都没有就交给系统（prefers-color-scheme）。
-               写回去的 color-scheme 只用于给 light-dark() 选值。 */
+        /* 约定：**洛谷一律按浅色对待**，配色只由这三态决定，不再交给洛谷。
+           机制是「内联 color-scheme」—— light-dark() 按它取值，而内联优先级高于
+           洛谷自己的样式表，所以无论洛谷想写什么，最后生效的都是这一份。 */
+        if (mode === 'auto') {
+            /* 跟随系统：写成 `light dark`，让样式里的 @media (prefers-color-scheme) 去选。
+               ★ 不能只 removeProperty 了事 —— 那样洛谷写在 <html> 上的内联值会重新生效。 */
             root.removeAttribute('data-sl-theme');
-            root.removeAttribute('data-sl-lock');
-            var lv = '';
-            try {
-                var csNow = getComputedStyle(root).colorScheme || '';
-                if (csNow === 'dark' || csNow === 'light') lv = csNow;
-            } catch (e) { /* 忽略 */ }
-            if (!lv) {
-                try {
-                    var inj = window._feInjection;
-                    var set = inj && (inj.userSetting || inj.user);
-                    var t = set && (set.theme || set.colorScheme || set.colorMode || set.darkMode);
-                    if (typeof t === 'boolean') lv = t ? 'dark' : 'light';
-                    else if (typeof t === 'string') {
-                        var tl = t.toLowerCase();
-                        if (tl === 'dark' || tl === 'light') lv = tl;
-                    }
-                } catch (e2) { /* 忽略 */ }
-            }
-            try {
-                if (lv) root.style.setProperty('color-scheme', lv);
-                else root.style.removeProperty('color-scheme');
-            } catch (e3) { /* 忽略 */ }
+            try { root.style.setProperty('color-scheme', 'light dark'); } catch (e) { /* 忽略 */ }
             return;
         }
-        /* 其余模式：脚本自己接管明暗。
-           ★ 不再用 data-sl-lock / 内联 color-scheme 去"锁亮"——
-             light-dark() 是按 color-scheme 取值的，锁成 light 反而让深色模式拿到浅色，
-             表现就是"切换后很奇怪，刷新才好"。洛谷的原生深色改用 CSS 覆盖处理。 */
-        root.removeAttribute('data-sl-lock');
-        if (mode === 'auto') root.removeAttribute('data-sl-theme');
-        else root.setAttribute('data-sl-theme', mode);
+        root.setAttribute('data-sl-theme', mode);
         /* ★ 双保险：**直接写内联 color-scheme**。
-           样式里那两条 :root[data-sl-theme] 规则负责主题三态，但一旦它们因为任何原因失效
+           样式里那几条 :root[data-sl-theme] 规则负责主题三态，但一旦它们因为任何原因失效
            （历史上真的发生过：规则被嵌进 :root { } 里，解析成后代选择器后永不匹配），
            内联值仍然能驱动 light-dark()，不至于"点了没反应"。 */
-        try {
-            if (mode === 'auto') root.style.removeProperty('color-scheme');
-            else root.style.setProperty('color-scheme', mode);
-        } catch (e) { /* 忽略：个别环境不允许写内联也就算了 */ }
+        try { root.style.setProperty('color-scheme', mode); } catch (e) { /* 忽略：个别环境不允许写内联也算了 */ }
     }
 
     function saveMode(mode) {
@@ -281,13 +248,7 @@
         var m = root && root.getAttribute('data-sl-theme');
         if (m === 'dark') return true;
         if (m === 'light') return false;
-        /* native（没有 data-sl-theme）：读洛谷实际生效的 color-scheme，
-           它变了说明用户切了洛谷的深色，玻璃外观要跟着走。 */
-        try {
-            var cs = (root.style && root.style.colorScheme) || getComputedStyle(root).colorScheme || '';
-            if (cs.indexOf('dark') >= 0 && cs.indexOf('light') < 0) return true;
-            if (cs.indexOf('light') >= 0 && cs.indexOf('dark') < 0) return false;
-        } catch (e) { /* 忽略 */ }
+        /* auto（没有 data-sl-theme）：按系统偏好。洛谷的配色已不参与判断。 */
         try { return window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { return false; }
     }
 
@@ -480,25 +441,16 @@
        ★ 只认「不在我们自己按钮内部」的 pen-swirl，避免误伤。 */
     function hideLegacyAppearance() {
         if (!isMain) return;
-        /* ★ 条件化（用户要求「别硬改」）：
-           · 非「跟随洛谷」模式：洛谷那支画笔的两项（收缩导航 / 毛玻璃）都被本样式接管了，
-             继续藏起来，避免和插件设置重复；
-           · 「跟随洛谷」模式：颜色全交回洛谷了，**必须**把画笔放出来，
-             否则用户没法在洛谷那边切深色。 */
-        var native = getMode() === 'native';
+        /* 洛谷那支画笔（收缩导航 / 毛玻璃 / 文字色）里的项要么被本样式接管，
+           要么已经被主题编辑器微调处理过，留着只会和插件设置重复 —— 一律藏起来。
+           ★ 只藏**我们藏过的**（带 data-sl-hid 标记），不碰洛谷自己的显示逻辑。 */
         var svgs = document.querySelectorAll('svg.fa-pen-swirl, svg[data-icon="pen-swirl"]');
         for (var i = 0; i < svgs.length; i++) {
             var s = svgs[i];
             if (s.closest('[data-sl-theme-toggle]') || s.closest('[data-sl-settings]')) continue;
             var host = s.closest('button') || s.closest('a') || s.parentElement;
             if (!host || !host.style) continue;
-            if (native) {
-                /* 只撤销**我们自己**藏的那一次（带标记），不碰洛谷自己的显示逻辑 */
-                if (host.getAttribute('data-sl-hid') === '1') {
-                    host.style.display = '';
-                    host.removeAttribute('data-sl-hid');
-                }
-            } else if (host.style.display !== 'none') {
+            if (host.style.display !== 'none') {
                 host.style.display = 'none';
                 host.setAttribute('data-sl-hid', '1');
             }
@@ -629,7 +581,7 @@
         var seg = document.createElement('div');
         seg.style.cssText = 'display:flex;gap:2px;padding:2px;border-radius:9px;' +
             'background:light-dark(rgba(15,23,42,.06),rgba(255,255,255,.06))';
-        var modes = [['native', '跟随洛谷'], ['auto', '自动'], ['dark', '深色'], ['light', '浅色']];
+        var modes = [['auto', '自动'], ['dark', '深色'], ['light', '浅色']];
         modes.forEach(function (m) {
             var b = document.createElement('button');
             b.type = 'button';
