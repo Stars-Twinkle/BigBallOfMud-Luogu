@@ -364,8 +364,20 @@
         return dbOpen().then(function (db) {
             if (!db) { log('error', '音频库打不开，缓存写入失败', {}); return false; }
             return new Promise(function (resolve) {
-                var tx = db.transaction(DB_STORE, 'readwrite');
-                tx.objectStore(DB_STORE).put(blob, id);
+                var tx;
+                try {
+                    tx = db.transaction(DB_STORE, 'readwrite');
+                    tx.objectStore(DB_STORE).put(blob, id);
+                } catch (e) {
+                    /* db.transaction 可能**同步**抛（例如句柄被别的标签页的版本升级作废：
+                       InvalidStateError）。不接住的话这个 Promise 永远不 settle，
+                       调用方就一直挂在 Promise.all 上 —— 一首都不会入库、也没有任何提示。 */
+                    log('error', '音频库事务打不开', {
+                        err: String((e && e.name) || e), id: String(id).slice(0, 20)
+                    });
+                    resolve(false);
+                    return;
+                }
                 tx.oncomplete = function () { resolve(true); };
                 tx.onabort = function () { resolve(false); };
                 tx.onerror = function (ev) {
@@ -1297,6 +1309,20 @@
         });
         if (!list.length) return Promise.resolve(0);
 
+        var added = [];
+        var wasEmpty = lib.length === 0;
+
+        /* 逐首入库 + 节流渲染：一批几十首时，"全部写完再刷"会让面板长时间毫无变化，
+           看起来像卡住了。这里每首写成功就进列表，渲染按 120ms 合并。 */
+        var renderTimer = 0;
+        function scheduleRender() {
+            if (renderTimer) return;
+            renderTimer = setTimeout(function () {
+                renderTimer = 0;
+                try { renderLib(); } catch (e) { /* 忽略 */ }
+            }, 120);
+        }
+
         var jobs = list.map(function (f) {
             var id = uid();
             var song = {
@@ -1315,7 +1341,7 @@
                 playlistId: ''
             };
             return dbPut(id, f).then(function (ok) {
-                if (!ok) return null;
+                if (!ok) return null;          // 没写进库的**不进列表**：否则留下点了播不出的幽灵歌
                 return readTagsFromBlob(f).then(function (tags) {
                     if (tags) {
                         if (tags.title) song.title = tags.title;
@@ -1324,27 +1350,62 @@
                         if (tags.cover) song.cover = tags.cover;
                     }
                     return song;
-                }, function () { return song; });
+                }, function () { return song; });   // 读标签失败不影响入库
+            }).then(function (s) {
+                if (!s) return null;
+                lib.push(s);
+                added.push(s);
+                scheduleRender();
+                return s;
             }).catch(function (err) {
-                log('error', '本地音频导入失败', { error: String(err) });
+                /* 只有「写库成功、但歌还没进列表」才需要回滚：这时音频已落库却没人引用，
+                   不清掉就是一条白占配额的孤儿记录。已经在列表里的绝不能删。 */
+                if (lib.indexOf(song) < 0) {
+                    try { dbDel(id); } catch (e) { /* 忽略 */ }
+                    log('error', '本地音频导入失败（已回滚写入）', { error: String(err), name: f.name });
+                } else {
+                    log('error', '本地音频导入收尾失败（保留已入库的音频）', { error: String(err), name: f.name });
+                }
                 return null;
             });
         });
+
         return Promise.all(jobs).then(function (results) {
-            var added = results.filter(Boolean);
-            var failed = list.length - added.length;
-            var wasEmpty = lib.length === 0;
+            var failedNames = list.filter(function (f, i) { return !results[i]; })
+                .map(function (f) { return f.name; });
+            /* 成功的已经逐首 push 过了，这里只做一次落盘 + 队列同步 + 收尾渲染。 */
             if (added.length) {
-                added.forEach(function (song) { lib.push(song); });
                 saveLib();
                 syncPlaylist();
-                renderLib();
+                try { renderLib(); } catch (e) { /* 忽略 */ }
                 if (wasEmpty && playlist.length) loadTrack(0, false);
             }
-            log('lib', '上传音频', { count: added.length, failed: failed });
-            if (failed) elSub.textContent = failed + ' 首音频未能写入本地库，请检查浏览器存储空间';
+            log('lib', '上传音频', {
+                count: added.length, failed: failedNames.length,
+                names: list.map(function (f) { return f.name; }),
+                failedNames: failedNames
+            });
+            /* 失败一定要说；成功只在库面板里说 —— 面板外 elSub 正显示着曲目/进度，
+               为了报个"已添加 N 首"把它盖掉反而是噪音。 */
+            if (failedNames.length) reportImportResult(added.length, failedNames.length);
+            else if (added.length && isLibOpen()) reportImportResult(added.length, 0);
             return added.length;
         });
+    }
+
+    /* 库面板是模态遮罩，而上传入口就在面板里 —— 这时写 elSub（播放器那行状态文字）
+       用户是看不见的，得写到面板自己的提示位（#lib-import-hint，直链导入/校验都用它）。 */
+    function isLibOpen() {
+        try { return !!libMask && !libMask.hidden; } catch (e) { return false; }
+    }
+    function reportImportResult(okCount, failCount) {
+        var reason = '（可能是空间不足，或浏览器禁用了本地存储）';
+        var msg;
+        if (failCount && okCount) msg = '已添加 ' + okCount + ' 首，' + failCount + ' 首没能写入本地库' + reason;
+        else if (failCount) msg = failCount + ' 首' + (failCount > 1 ? '都' : '') + '没能写入本地库' + reason;
+        else msg = '已添加 ' + okCount + ' 首';
+        if (isLibOpen() && libImportHint) { libImportHint.textContent = msg; return; }
+        if (elSub) elSub.textContent = msg;
     }
 
     /* =======================================================================
