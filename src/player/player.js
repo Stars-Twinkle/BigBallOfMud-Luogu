@@ -367,6 +367,7 @@
                 var tx = db.transaction(DB_STORE, 'readwrite');
                 tx.objectStore(DB_STORE).put(blob, id);
                 tx.oncomplete = function () { resolve(true); };
+                tx.onabort = function () { resolve(false); };
                 tx.onerror = function (ev) {
                     var errName = '';
                     try { errName = (ev && ev.target && ev.target.error && ev.target.error.name) || ''; } catch (e) { /* 忽略 */ }
@@ -1296,7 +1297,6 @@
         });
         if (!list.length) return Promise.resolve(0);
 
-        var first = lib.length;
         var jobs = list.map(function (f) {
             var id = uid();
             var song = {
@@ -1314,26 +1314,37 @@
                 duration: 0,
                 playlistId: ''
             };
-            lib.push(song);
-            /* 先写文件，再读标签（读标签失败不影响播放） */
-            return dbPut(id, f).then(function () {
+            return dbPut(id, f).then(function (ok) {
+                if (!ok) return null;
                 return readTagsFromBlob(f).then(function (tags) {
-                    if (!tags) return;
-                    if (tags.title) song.title = tags.title;
-                    if (tags.artist) song.artist = tags.artist;
-                    if (tags.album) song.album = tags.album;
-                    if (tags.cover) song.cover = tags.cover;
-                    saveLib();
-                    renderLib();
-                });
+                    if (tags) {
+                        if (tags.title) song.title = tags.title;
+                        if (tags.artist) song.artist = tags.artist;
+                        if (tags.album) song.album = tags.album;
+                        if (tags.cover) song.cover = tags.cover;
+                    }
+                    return song;
+                }, function () { return song; });
+            }).catch(function (err) {
+                log('error', '本地音频导入失败', { error: String(err) });
+                return null;
             });
         });
-        log('lib', '上传音频', { count: list.length, names: list.map(function(f){return f.name;}) });
-        saveLib();
-        syncPlaylist();
-        renderLib();
-        if (first === 0 && playlist.length) loadTrack(0, false);
-        return Promise.all(jobs).then(function () { return list.length; });
+        return Promise.all(jobs).then(function (results) {
+            var added = results.filter(Boolean);
+            var failed = list.length - added.length;
+            var wasEmpty = lib.length === 0;
+            if (added.length) {
+                added.forEach(function (song) { lib.push(song); });
+                saveLib();
+                syncPlaylist();
+                renderLib();
+                if (wasEmpty && playlist.length) loadTrack(0, false);
+            }
+            log('lib', '上传音频', { count: added.length, failed: failed });
+            if (failed) elSub.textContent = failed + ' 首音频未能写入本地库，请检查浏览器存储空间';
+            return added.length;
+        });
     }
 
     /* =======================================================================
@@ -3592,13 +3603,13 @@
             loadTrack(chosen < 0 ? index : chosen, true);
             return;
         }
-        if (mode === 'repeat-all') {
+        // 自然结束的单曲重播由 onEnded 处理。主动切歌和失败跳过都要前进。
+        if (mode === 'repeat-all' || mode === 'repeat-one') {
             var ri = findPlayableFrom(index, 1, true);
             if (ri < 0) { stopAtEnd(); return; }
             loadTrack(ri, true);
             return;
         }
-        if (mode === 'repeat-one') { loadTrack(index, true); return; }
         /* order：往后找第一首能播的，到末尾就停 */
         var oi = findPlayableFrom(index, 1, false);
         if (oi < 0) { stopAtEnd(); return; }
