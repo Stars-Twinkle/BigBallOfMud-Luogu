@@ -465,3 +465,5 @@ npm run verify     # 体检：样式铁律、令牌层一致性、语法、文�
 - 架构与模块地图：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - 开发 / 发布 / 排障：[docs/WORKFLOW.md](docs/WORKFLOW.md)
 - 审计结论与已知问题：[docs/FINDINGS.md](docs/FINDINGS.md)
+- 改样式前必读的 12 条铁律：[docs/RULES.md](docs/RULES.md)
+- 早期样式源（史料，不参与构建）：[history/](history/)

@@ -36,6 +36,11 @@
 `evidence/脚本与语料/build_player_bundle.mjs`、`evidence/播放器/player.html`。
 **`evidence/` 整个目录不在仓库里**（见 FINDINGS 第 2 条）。
 
+> 但**样式**的原始来源没丢：项目早期的 `bigballofmud-luogu.user.css`（7,091 行 Stylus 源，
+> 带「段落目录」与「编者须知 12 条」）一直躺在 git 历史里，已归档到 [../history/](../history/)。
+> 它停在 2026-10-26，内容比现在旧，**不能当构建源**，只用于查历史写法；
+> 构建源仍是 `src/`。
+
 ## 2. 宿主代码分区
 
 `src/host.template.user.js` 按功能分段，段落标题都是中文长注释，行号对应拆包后的文件：

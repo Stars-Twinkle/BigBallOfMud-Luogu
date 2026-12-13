@@ -241,6 +241,84 @@ cssChecks('CSS_MAIN', main, mainCode);
 cssChecks('CSS_SCHOOL', school, schoolCode);
 
 /* ------------------------------------------------------------------ */
+/* 3.5 「编者须知」里的硬规则                                          */
+/* ------------------------------------------------------------------ */
+/* 这批规则来自项目早期的样式源 bigballofmud-luogu.user.css（7,091 行，
+   末版在提交 01baa32，2026-10-26 单文件化时被删）。它的开头有一份
+   「编者须知 12 条」，每条都是踩过的坑，并写明"校验脚本会强制其中大半"。
+   这里把能确定判定的几条落地 —— 原来的 check_purecss.mjs（240+ 条断言）
+   已经不在了，但规则本身还在，可以重建。 */
+function editorRuleChecks(name, code) {
+  if (!code) return;
+
+  // 规则 2：禁止 transform（悬停位移一律用 translate / scale 属性）。
+  //   洛谷用 transform 做弹窗居中，覆盖它会让弹窗"往右下跑再被弹回"。
+  //   注意排除 transform-origin / will-change / transition-property 里的字样。
+  const tf = [];
+  for (const m of code.matchAll(/(?:^|[;{\s])transform\s*:\s*([^;}]*)/g)) {
+    tf.push({ value: m[1].trim(), line: code.slice(0, m.index).split('\n').length });
+  }
+  if (tf.length) {
+    // 允许不带位移语义的合成层提示（translateZ(0) 之类），但要指出来让人确认
+    const suspicious = tf.filter((t) => /translate|rotate|scale|skew|matrix/i.test(t.value));
+    if (suspicious.length) {
+      warn(`${name} 出现 transform`, suspicious.map((t) => `第 ${t.line} 行 ${t.value}`).join('；') +
+        ' —— 规则 2 要求位移用 translate / scale 属性，transform 会覆盖洛谷自己的定位');
+    } else {
+      info(`${name} 出现 transform（非位移，需人工确认）`,
+        tf.map((t) => `第 ${t.line} 行 ${t.value}`).join('；'));
+    }
+  } else {
+    pass(`${name} 未使用 transform`, '位移交给 translate / scale 属性（规则 2）');
+  }
+
+  // 规则 8：圆括号要平衡；选择器列表不许以逗号结尾（`, )` 会让整条 :is() 被丢弃）
+  const openP = (code.match(/\(/g) || []).length;
+  const closeP = (code.match(/\)/g) || []).length;
+  if (openP !== closeP) bad(`${name} 圆括号不配对`, `( × ${openP}  ) × ${closeP}`);
+  else pass(`${name} 圆括号配对`, `${openP} 组`);
+
+  const trailing = [...code.matchAll(/,\s*\)/g)].map((m) => code.slice(0, m.index).split('\n').length);
+  if (trailing.length) {
+    bad(`${name} 选择器列表以逗号结尾`, `第 ${trailing.slice(0, 5).join('、')} 行 —— 整条 :is() 会被浏览器丢弃`);
+  } else {
+    pass(`${name} 无逗号结尾的选择器列表`);
+  }
+
+  // 规则 9：:has() 必须单独成条 —— 真正的风险是「:has 与普通选择器混在同一个列表里」：
+  //   遇到不支持 :has() 的浏览器/解析器时，整条列表会被判为无效，连普通成员一起丢掉。
+  //   每个成员自己都带 :has() 的列表（例如 .a:has(x), .b:has(x)）是合规的，不算混写。
+  const mixed = [];
+  for (const block of code.split('{')) {
+    if (!/:has\(/.test(block)) continue;
+    const prelude = block.slice(block.lastIndexOf('}') + 1);
+    // 按括号外的逗号切成列表项
+    const items = [];
+    let depth = 0;
+    let cur = '';
+    for (const ch of prelude) {
+      if (ch === '(') depth++;
+      else if (ch === ')') depth--;
+      if (ch === ',' && depth === 0) { items.push(cur); cur = ''; continue; }
+      cur += ch;
+    }
+    items.push(cur);
+    const withHas = items.filter((s) => /:has\(/.test(s)).length;
+    if (withHas > 0 && withHas < items.length) {
+      mixed.push(prelude.trim().split('\n')[0].trim().slice(0, 60));
+    }
+  }
+  if (mixed.length) {
+    warn(`${name} 的 :has() 与普通选择器混写`, `${mixed.length} 处 —— 规则 9 要求单独成条，例如「${mixed[0]}」`);
+  } else {
+    pass(`${name} 的 :has() 未与普通选择器混写`, '规则 9');
+  }
+}
+
+editorRuleChecks('CSS_MAIN', mainCode);
+editorRuleChecks('CSS_SCHOOL', schoolCode);
+
+/* ------------------------------------------------------------------ */
 /* 4. 两份令牌层：声明必须完全一致                                     */
 /* ------------------------------------------------------------------ */
 const rootMainRaw = main ? firstRootBlock(main) : null;
